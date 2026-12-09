@@ -72,6 +72,24 @@ function getReportScopeRaw(user: CurrentUser): ReportScope {
     };
   }
 
+  // Admin-granted Reports access (User.reportsAccess) for a role that doesn't get the oversight
+  // reports by default — scoped to the user's own cluster, mirroring the Dashboard-access grant.
+  // Checked before the Lead branch so a granted Lead gets cluster-wide oversight (the point of the
+  // grant) rather than only their own team. Uses the same "any cluster-bearing role" resolution the
+  // dashboard uses. A grantee with no cluster (e.g. an Accountant) falls through — the grant is for
+  // cluster oversight, and agency-wide would over-expose — landing on the fail-closed empty scope.
+  if (user.reportsAccess) {
+    const scoped = user.roles.find((r) => r.clusterId);
+    if (scoped?.clusterId) {
+      const cid = scoped.clusterId;
+      return {
+        label: scoped.cluster?.name ?? "Your cluster",
+        taskWhere: { OR: [{ project: { clusterId: cid } }, { group: { clusterId: cid } }] },
+        projectWhere: { OR: [{ clusterId: cid }, { taskGroups: { some: { clusterId: cid } } }] },
+      };
+    }
+  }
+
   // A Lead's report scope is the Task Groups they own (across any project), so the Time Logs
   // report shows only their own team's logged time — never another discipline's.
   const lead = user.roles.find((r) => r.role === "LEAD");

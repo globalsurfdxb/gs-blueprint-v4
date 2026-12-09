@@ -108,6 +108,7 @@ export function getNavItems(user: CurrentUser, opts: { isDependencyTracker?: boo
     items.push({ label: "Bug Tracking", href: "/admin/bug-tracking", section: "Admin" });
     items.push({ label: "Content Body", href: "/admin/content-body", section: "Admin" });
     items.push({ label: "Sprint Workflow", href: "/admin/sprint-workflow", section: "Admin" });
+    items.push({ label: "Backups", href: "/admin/backups", section: "Admin" });
   }
 
   return items;

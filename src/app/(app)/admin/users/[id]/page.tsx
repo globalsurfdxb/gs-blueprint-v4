@@ -132,6 +132,30 @@ export default async function EditUserPage({ params }: { params: Promise<{ id: s
           </p>
         </div>
 
+        <div className="flex flex-col gap-1">
+          <label className="flex items-center gap-2 text-sm font-medium">
+            <input type="checkbox" name="dashboardAccess" defaultChecked={user.dashboardAccess} />
+            Dashboard access
+          </label>
+          <p className="ml-6 text-xs text-gs-gray">
+            Grants the oversight Dashboard to someone whose role doesn&apos;t get it by default (e.g. an Account
+            Manager). They see it scoped to their own cluster. Admins and Cluster Heads always have the Dashboard, so
+            this has no effect for them.
+          </p>
+        </div>
+
+        <div className="flex flex-col gap-1">
+          <label className="flex items-center gap-2 text-sm font-medium">
+            <input type="checkbox" name="reportsAccess" defaultChecked={user.reportsAccess} />
+            Reports access
+          </label>
+          <p className="ml-6 text-xs text-gs-gray">
+            Grants the oversight Reports (Overdue Tasks, Time by Client) to someone whose role doesn&apos;t get them by
+            default (e.g. a Lead). They see them scoped to their own cluster. Admins, Cluster Heads and cluster Account
+            Managers always have Reports, so this has no effect for them.
+          </p>
+        </div>
+
         <div className="mt-2 flex items-center gap-3">
           <button
             type="submit"

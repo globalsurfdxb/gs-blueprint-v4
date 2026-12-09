@@ -91,6 +91,11 @@ const ACTIVE_PROJECT_STATUSES = ["PLANNING", "ACTIVE", "PAUSED"] as const;
 export async function getDashboardData(user: CurrentUser): Promise<DashboardData> {
   const admin = isAdmin(user);
   const chRole = user.roles.find((r) => r.role === "CLUSTER_HEAD") ?? null;
+  // The viewer's cluster-scoping role for the dashboard: a Cluster Head (which keeps its pod
+  // restriction below), otherwise — for someone an Admin granted access via User.dashboardAccess,
+  // e.g. an Account Manager — any role of theirs that carries a cluster. One role per user, so this
+  // is unambiguous; a pod restriction only ever applies to a Cluster Head.
+  const scopeRole = chRole ?? user.roles.find((r) => r.clusterId) ?? null;
   const restriction =
     chRole && chRole.restrictedPodIds.length > 0 ? chRole.restrictedPodIds : null;
 
@@ -99,12 +104,13 @@ export async function getDashboardData(user: CurrentUser): Promise<DashboardData
   // ---- Scope filters ----------------------------------------------------------------
   // Tasks are scoped by their Task Group's cluster/pod snapshot; projects by home cluster
   // (or, for a pod-restricted Cluster Head, by having a group in one of their pods).
-  // A CLUSTER_HEAD role always carries a clusterId (the column is nullable only because
-  // Admin/Accountant roles have none), so it's safe to assert here.
-  const chClusterId = chRole?.clusterId ?? "";
+  // The scoping role always carries a clusterId: a CLUSTER_HEAD role does, and a dashboard-access
+  // grant resolves to one of the user's cluster-bearing roles (scopeRole, above). Only the
+  // Admin branch runs with no scope role, and it never reads scopeClusterId.
+  const scopeClusterId = scopeRole?.clusterId ?? "";
   const taskGroupWhere: Prisma.TaskGroupWhereInput | null = admin
     ? null
-    : { clusterId: chClusterId, ...(restriction ? { podId: { in: restriction } } : {}) };
+    : { clusterId: scopeClusterId, ...(restriction ? { podId: { in: restriction } } : {}) };
 
   // Archived projects (and their tasks) drop out of every dashboard widget.
   // A Content Calendar entry's task lives in the Content group (another cluster), but it is the Social Media team's
@@ -130,7 +136,7 @@ export async function getDashboardData(user: CurrentUser): Promise<DashboardData
       ? {}
       : restriction
         ? { taskGroups: { some: { podId: { in: restriction } } } }
-        : { clusterId: chClusterId }),
+        : { clusterId: scopeClusterId }),
   };
 
   // ---- Task-level widgets (overdue / revisions / bottleneck) -------------------------
@@ -283,7 +289,7 @@ export async function getDashboardData(user: CurrentUser): Promise<DashboardData
     // Pod-by-pod: a project counts under each of the viewer's in-scope pods it has a group
     // in — so a project spanning two of the Cluster Head's pods appears in both pod rows.
     const podNames = await prisma.pod.findMany({
-      where: { clusterId: chClusterId, ...(restriction ? { id: { in: restriction } } : {}) },
+      where: { clusterId: scopeClusterId, ...(restriction ? { id: { in: restriction } } : {}) },
       select: { id: true, name: true },
     });
     const inScopePodIds = new Set(podNames.map((p) => p.id));
@@ -302,7 +308,7 @@ export async function getDashboardData(user: CurrentUser): Promise<DashboardData
     .sort((a, b) => a.label.localeCompare(b.label));
 
   return {
-    scopeLabel: admin ? "Agency-wide" : chRole!.cluster?.name ?? "Your cluster",
+    scopeLabel: admin ? "Agency-wide" : scopeRole?.cluster?.name ?? "Your cluster",
     overdueTasks,
     revisionTasks,
     hoursRisk,
