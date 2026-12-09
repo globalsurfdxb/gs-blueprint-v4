@@ -75,16 +75,19 @@ export function isDependencyCoordinator(user: CurrentUser) {
 }
 
 /** Dashboards are an oversight surface (PRD 8.8): Admin sees agency-wide, each Cluster Head
- * sees the same widgets scoped to their own cluster. No other role gets a dashboard. */
+ * sees the same widgets scoped to their own cluster. Any other user can be granted it per-user by
+ * an Admin (User.dashboardAccess) — then they see it scoped to their own cluster (see dashboard.ts). */
 export function canViewDashboard(user: CurrentUser) {
-  return isAdmin(user) || isAnyClusterHead(user);
+  return isAdmin(user) || isAnyClusterHead(user) || user.dashboardAccess;
 }
 
 /** Reports (PRD 8.9) are for the roles that monitor delivery and margin across projects:
  * Admin (agency-wide), a Cluster Head (their cluster), and Account/Client Services (their
- * cluster's clients). Every report scopes its own rows to the viewer beyond this gate. */
+ * cluster's clients). Any other user can be granted it per-user by an Admin (User.reportsAccess)
+ * — then the reports are scoped to their own cluster (see getReportScope in reports.ts). Every
+ * report scopes its own rows to the viewer beyond this gate. */
 export function canViewReports(user: CurrentUser) {
-  return isAdmin(user) || isAnyClusterHead(user) || isAnyAccountClientServices(user);
+  return isAdmin(user) || isAnyClusterHead(user) || isAnyAccountClientServices(user) || user.reportsAccess;
 }
 
 /**
@@ -585,6 +588,29 @@ export function canDeleteTask(
   task: { createdById: string },
 ) {
   return isAdmin(user) || task.createdById === user.id || (group !== null && isLeadOfGroup(user, group));
+}
+
+/**
+ * Moving a whole task from one project to another (Cluster Head reorg). A Cluster Head may move a
+ * task between projects only when BOTH the source and destination are within their authority —
+ * i.e. "within their respective clusters" (pod-restriction aware). Admin may move any task to any
+ * project. No other role. The source-side presence check (what shows the control) is
+ * canMoveTaskFromProject; this is the per-destination gate the action enforces.
+ */
+export function canMoveTaskBetweenProjects(
+  user: CurrentUser,
+  source: ProjectWithGroups,
+  destination: ProjectWithGroups,
+) {
+  if (isAdmin(user)) return true;
+  return clusterHeadReachesProject(user, source) && clusterHeadReachesProject(user, destination);
+}
+
+/** Presence gate for offering the "Move to another project" control on a task: Admin, or a Cluster
+ * Head whose authority reaches this (source) project. Each destination is still checked with
+ * canMoveTaskBetweenProjects. */
+export function canMoveTaskFromProject(user: CurrentUser, source: ProjectWithGroups) {
+  return isAdmin(user) || clusterHeadReachesProject(user, source);
 }
 
 /**

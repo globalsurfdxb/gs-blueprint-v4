@@ -90,6 +90,8 @@ const updateUserSchema = z.object({
   isActive: z.boolean(),
   restrictToOwnTasks: z.boolean(),
   isQa: z.boolean(),
+  dashboardAccess: z.boolean(),
+  reportsAccess: z.boolean(),
 });
 
 const setPasswordSchema = z
@@ -141,6 +143,8 @@ export async function updateUser(userId: string, formData: FormData) {
     isActive: formData.get("isActive") === "on",
     restrictToOwnTasks: formData.get("restrictToOwnTasks") === "on",
     isQa: formData.get("isQa") === "on",
+    dashboardAccess: formData.get("dashboardAccess") === "on",
+    reportsAccess: formData.get("reportsAccess") === "on",
   });
   if (!parsed.success) {
     throw new Error(parsed.error.issues[0]?.message ?? "Invalid input.");

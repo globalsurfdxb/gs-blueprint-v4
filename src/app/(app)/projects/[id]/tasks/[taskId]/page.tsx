@@ -25,9 +25,12 @@ import {
   canApproveCalendarFinalDelivery,
   canAssignTaskToSprint,
   canEditTaskDescription,
+  canMoveTaskFromProject,
+  canMoveTaskBetweenProjects,
 } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { createSubtask, assignHandoffTask, reassignTask, deleteTask, updateTaskDescription } from "@/lib/actions/tasks";
+import { moveTaskToProject } from "@/lib/actions/task-move";
 import { TaskDescriptionEditor } from "@/components/task-description-editor";
 import { LinkifiedText } from "@/components/linkified-text";
 import { setTaskSprint } from "@/lib/actions/sprints";
@@ -65,6 +68,7 @@ import { ReassignTaskForm } from "./reassign-task-form";
 import { SendToNextGroupForm } from "./send-to-next-group-form";
 import { RejectReturnForm } from "./reject-return-form";
 import { DeleteTaskButton } from "./delete-task-button";
+import { MoveTaskForm } from "./move-task-form";
 import { statusLabel, revisionCountLabel, SEVERITY_LABELS, ENVIRONMENT_LABELS } from "@/lib/bug";
 import { BugImagesSection } from "./bug-images-section";
 import { uploadBugImage, removeBugImage } from "@/lib/actions/bug-images";
@@ -135,7 +139,14 @@ export default async function TaskDetailPage({
     }),
   ]);
 
-  if (!project || !task || task.projectId !== project.id) notFound();
+  if (!task) notFound();
+  // The task may have moved to another project since this URL was opened — e.g. the browser's Back
+  // button after a move, or a stale link/bookmark. Send it to the task's current home instead of
+  // 404ing on the old project path.
+  if (task.projectId !== projectId) {
+    redirect(`/projects/${task.projectId}/tasks/${taskId}`);
+  }
+  if (!project) notFound();
 
   if (!(await canViewTask(user, project, task))) {
     redirect(`/projects/${projectId}`);
@@ -259,6 +270,33 @@ export default async function TaskDetailPage({
     group,
     task,
   );
+
+  // Move to another project (Cluster Head reorg): offered on a self-contained task only — not a
+  // subtask, not part of a handoff chain, not a Content Calendar entry. Destinations are the other
+  // projects this person's authority reaches (Admin: all), each with its Task Groups for optional
+  // placement. The action re-checks every rule server-side.
+  const isMovableTask =
+    !task.parentTaskId && !task.predecessorTaskId && !successorTask && !(task.publishDate && task.contentTypeId);
+  const canMove = isMovableTask && canMoveTaskFromProject(user, project);
+  const moveDestinations = canMove
+    ? (
+        await prisma.project.findMany({
+          where: { id: { not: project.id }, archivedAt: null },
+          orderBy: { name: "asc" },
+          include: {
+            client: { select: { name: true } },
+            taskGroups: { select: { id: true, name: true, leadUserId: true, podId: true } },
+          },
+        })
+      )
+        .filter((p) => canMoveTaskBetweenProjects(user, project, p))
+        .map((p) => ({
+          id: p.id,
+          name: p.name,
+          clientName: p.client.name,
+          groups: p.taskGroups.map((g) => ({ id: g.id, name: g.name })),
+        }))
+    : [];
 
   return (
     // Wider than a single reading column on desktop/laptop — this is the screen opened
@@ -752,6 +790,10 @@ export default async function TaskDetailPage({
           Final approval: <span className="font-medium text-gs-black">{task.calendarApprovedBy.name}</span> on{" "}
           {formatDate(task.calendarApprovedAt)}
         </p>
+      )}
+
+      {canMove && moveDestinations.length > 0 && (
+        <MoveTaskForm projects={moveDestinations} action={moveTaskToProject.bind(null, task.id)} />
       )}
 
       {successorTask && (

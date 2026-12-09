@@ -116,6 +116,15 @@ model User {
   // QA tester (a Contributor on a Bug-Tracking team): with the group Lead and Admin, one of the few people who can
   // close or reopen a bug once it is Ready for Retest. Developers on the team move bugs forward but never close them.
   isQa Boolean @default(false) @map("is_qa")
+  // Admin-granted dashboard access for a role that doesn't get the oversight dashboard by default
+  // (e.g. an Account Manager / Account-Client-Services). When on, the user sees the dashboard scoped
+  // to their own cluster. Set per user in Admin → Users. Admins and Cluster Heads always have it.
+  dashboardAccess Boolean @default(false) @map("dashboard_access")
+  // Admin-granted access to the oversight Reports (Overdue, Time by Client) for a role that doesn't
+  // get them by default (e.g. a Lead or Accountant). When on, the reports are scoped to the user's
+  // own cluster. Set per user in Admin → Users. Admin / Cluster Head / cluster Account Managers
+  // always have Reports regardless of this flag.
+  reportsAccess Boolean @default(false) @map("reports_access")
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 
@@ -146,6 +155,7 @@ model User {
   studioTicketsRaised  StudioTicket[]      @relation("TicketRaisedBy")
   studioTicketsHandled StudioTicket[]      @relation("TicketAssignedStudioUser")
   monthlyBriefsCreated MonthlyBrief[]
+  backupsCreated       Backup[]            @relation("BackupCreatedBy")
 
   @@map("users")
 }
@@ -710,4 +720,27 @@ model StudioTicket {
   closedAt             DateTime?          @map("closed_at")
 
   @@map("studio_tickets")
+}
+
+// Admin-triggered database backups — one row per logical snapshot an Admin creates from
+// Admin → Backups. A snapshot is a complete JSON export of every table; the Admin can download
+// it on the spot and/or store a copy in Vercel Blob (private, and AES-256-GCM encrypted at rest
+// when BACKUP_ENCRYPTION_KEY is set). This is a convenience/migration export, NOT a physical
+// restore — the managed Postgres provider's own automated backups remain the primary
+// disaster-recovery path. Rows with a null pathname were downloaded only, never stored.
+model Backup {
+  id          String   @id @default(cuid())
+  filename    String
+  pathname    String?  // Vercel Blob pathname of the stored copy (null = download-only)
+  url         String?  // Vercel Blob url (private; not directly fetchable without the store token)
+  sizeBytes   Int      @map("size_bytes") // bytes actually stored (post-encryption when encrypted)
+  rowCounts   Json     @map("row_counts") // per-table counts at snapshot time, e.g. { "tasks": 340 }
+  encrypted   Boolean  @default(false)    // true = stored copy is AES-256-GCM encrypted
+  checksum    String?  // SHA-256 (hex) of the exported data payload, for integrity verification
+  createdById String   @map("created_by_id")
+  createdBy   User     @relation("BackupCreatedBy", fields: [createdById], references: [id])
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@map("backups")
 }
