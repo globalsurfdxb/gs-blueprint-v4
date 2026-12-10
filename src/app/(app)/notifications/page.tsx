@@ -2,8 +2,9 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { canViewTask } from "@/lib/permissions";
 import { markNotificationRead, markAllNotificationsRead } from "@/lib/actions/notifications";
-import { RESOLVED_REMINDER } from "@/lib/notification-scope";
+import { RESOLVED_REMINDER, isTeamUpdate } from "@/lib/notification-scope";
 import { formatDate } from "@/lib/format";
 import { addDays, formatLocalDateTime, getLocalDateString } from "@/lib/timezone";
 import { TILE_ICONS, type TileIcon } from "@/components/dashboard-ui";
@@ -21,6 +22,7 @@ const TYPE_STYLE: Record<string, { icon: TileIcon | "comment" | "people"; chip: 
   SUBMITTED_FOR_REVIEW: { icon: "flag", chip: "bg-violet-50 text-violet-600" },
   PROJECT_ASSIGNED: { icon: "people", chip: "bg-sky-50 text-sky-600" },
   TASK_HANDOFF_RECEIVED: { icon: "hourglass", chip: "bg-sky-50 text-sky-600" },
+  DEPENDENCY_COMPLETED: { icon: "check", chip: "bg-emerald-100 text-emerald-700" },
 };
 const EXTRA_ICONS = {
   comment: <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z" />,
@@ -57,12 +59,40 @@ export default async function NotificationsPage({ searchParams }: { searchParams
   const projects = projectIds.length
     ? await prisma.project.findMany({
         where: { id: { in: projectIds } },
-        select: { id: true, name: true, client: { select: { name: true } } },
+        select: { id: true, name: true, dependencyTrackerId: true, client: { select: { name: true } } },
       })
     : [];
   const projectById = new Map(projects.map((p) => [p.id, p]));
 
-  const isTeam = (n: (typeof all)[number]) => !!n.relatedTask?.assignedToId && n.relatedTask.assignedToId !== user.id;
+  const isTeam = (n: (typeof all)[number]) => isTeamUpdate(n, user.id);
+
+  // A completed-deliverable notice can name a task its recipient isn't allowed to open (a Lead sees only their own
+  // group's tasks, plus ones they created). Work out which of those tasks this user can open, so the link never
+  // lands on a page that turns them away.
+  const deliverableIds = Array.from(
+    new Set(all.filter((n) => n.type === "DEPENDENCY_COMPLETED" && n.relatedTaskId).map((n) => n.relatedTaskId!)),
+  );
+  const openableDeliverables = new Set<string>();
+  if (deliverableIds.length > 0) {
+    const deliverables = await prisma.task.findMany({
+      where: { id: { in: deliverableIds } },
+      include: { project: { include: { taskGroups: { include: { pod: { select: { name: true } } } } } } },
+    });
+    for (const { project: taskProject, ...task } of deliverables) {
+      if (await canViewTask(user, taskProject, task)) openableDeliverables.add(task.id);
+    }
+  }
+
+  // Where a notification opens. A completed deliverable opens the Dependency Tracker's read-only view for the
+  // project's tracker, the task for anyone allowed to see it, and otherwise the project.
+  const hrefOf = (n: (typeof all)[number], project: { dependencyTrackerId: string | null } | undefined) => {
+    if (n.type === "DEPENDENCY_COMPLETED" && n.relatedTaskId) {
+      if (project?.dependencyTrackerId === user.id) return `/dependencies/${n.relatedTaskId}`;
+      if (!openableDeliverables.has(n.relatedTaskId)) return n.relatedProjectId ? `/projects/${n.relatedProjectId}` : null;
+    }
+    if (n.relatedProjectId && n.relatedTaskId) return `/projects/${n.relatedProjectId}/tasks/${n.relatedTaskId}`;
+    return n.relatedProjectId ? `/projects/${n.relatedProjectId}` : null;
+  };
   const mine = all.filter((n) => !isTeam(n));
   const team = all.filter(isTeam);
   const shown = view === "team" ? team : mine;
@@ -156,7 +186,7 @@ export default async function NotificationsPage({ searchParams }: { searchParams
                   const project = pid ? projectById.get(pid) : undefined;
                   const style = TYPE_STYLE[n.type] ?? { icon: "list" as const, chip: "bg-gs-light text-gs-gray" };
                   const iconPaths = style.icon === "comment" || style.icon === "people" ? EXTRA_ICONS[style.icon] : TILE_ICONS[style.icon];
-                  const href = n.relatedProjectId && n.relatedTaskId ? `/projects/${n.relatedProjectId}/tasks/${n.relatedTaskId}` : n.relatedProjectId ? `/projects/${n.relatedProjectId}` : null;
+                  const href = hrefOf(n, project);
 
                   const content = (
                     <div className="flex min-w-0 flex-1 items-start gap-3.5">

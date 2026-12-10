@@ -6,6 +6,7 @@ import { AppShell } from "@/components/app-shell";
 import { getSprintProjectIds } from "@/lib/sprint-dashboard";
 import { getBugAccess } from "@/lib/bug-access";
 import { RESOLVED_REMINDER, teamUpdate } from "@/lib/notification-scope";
+import { countUrgentTasks } from "@/lib/urgent-tasks";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await getCurrentUser();
@@ -13,7 +14,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     redirect("/login");
   }
 
-  const [unreadCount, openLog, dependencyTrackerCount, sprintProjectIds, bugAccess] = await Promise.all([
+  const [unreadCount, openLog, dependencyTrackerCount, sprintProjectIds, bugAccess, urgentCount] = await Promise.all([
     prisma.notification.count({
       // The badge counts MY unread notifications — not team updates about other people's tasks, and not
       // reminders for tasks that have since been completed.
@@ -34,10 +35,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     getSprintProjectIds(user),
     // Bug-tracking teams this user is part of — drives the Bugs menu item.
     getBugAccess(user),
+    // Open urgent tasks in this user's scope — drives the Urgent menu item and its count badge.
+    countUrgentTasks(user),
   ]);
 
   const navItems = getNavItems(user, { isDependencyTracker: dependencyTrackerCount > 0, hasSprints: sprintProjectIds.length > 0,
     hasBugs: bugAccess.groupIds.length > 0,
+    urgentCount,
   });
   const quickCreateItems = getQuickCreateItems(user);
 

@@ -377,6 +377,22 @@ export default async function ProjectDetailPage({
     where: { projectId_userId: { projectId: project.id, userId: user.id } },
     select: { id: true },
   }));
+  // Which of this project's disciplines have a Task Catalog, so an authorized creator sees the
+  // "+ Add from catalog" button on that group. One grouped query, never per group. Only someone who may create tasks
+  // for others (canCreateTaskInGroup, the same gate addTasksFromCatalog enforces) gets the button: a Contributor's
+  // self-create right covers one task assigned to themselves, not bulk-adding the catalog.
+  const projectPodIds = [...new Set(project.taskGroups.map((g) => g.podId).filter((id): id is string => !!id))];
+  const catalogPodIds = new Set(
+    !canCreateAnywhere || projectPodIds.length === 0
+      ? []
+      : (
+          await prisma.taskTemplate.findMany({
+            where: { active: true, podId: { in: projectPodIds } },
+            select: { podId: true },
+            distinct: ["podId"],
+          })
+        ).map((t) => t.podId),
+  );
   const groupCards = project.taskGroups
     .map((group) => {
       const tasks = tasksByGroupId.get(group.id) ?? [];
@@ -399,6 +415,7 @@ export default async function ProjectDetailPage({
         shownTasks,
         hasHiddenTasks: !canSeeAllTasks && tasks.length > shownTasks.length,
         canCreateTask: canCreateAnywhere || canSelfCreateHere,
+        canUseCatalog: canCreateAnywhere && !!group.podId && catalogPodIds.has(group.podId),
         canSeeAll: canSeeAllTasks,
         canRemove: canManageThisGroup(user, project, group) && tasks.length === 0,
         totalSeconds:
@@ -805,6 +822,7 @@ export default async function ProjectDetailPage({
               hasHiddenTasks: c.hasHiddenTasks,
               assignees: groupAssigneePools.get(c.group.id) ?? [],
               canCreateTask: c.canCreateTask,
+              canUseCatalog: c.canUseCatalog,
               canRemove: c.canRemove,
               totalSeconds: c.totalSeconds,
               // Team Capacity (hrs/wk) — Development/QA teams only; editable by Admin/Cluster Head.

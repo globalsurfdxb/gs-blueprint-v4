@@ -5,8 +5,10 @@ import { useState } from "react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { formatDate } from "@/lib/format";
 import { Select } from "@/components/select";
+import { WORKFLOW_HINT, WORKFLOW_LABEL, requiredLeadDays, type CalendarWorkflowKey } from "@/lib/calendar-workflow";
 
-type ContentType = { id: string; name: string; contentLeadTimeDays: number };
+type ContentType = { id: string; name: string; contentLeadTimeDays: number; designLeadTimeDays: number };
+type WorkflowOption = { value: CalendarWorkflowKey; available: boolean; reason?: string };
 
 /** Today in the browser's own local calendar day — good enough for a client-side min-date
  * hint; the server re-validates against the Social Media Lead's own location (see
@@ -32,13 +34,19 @@ function addWorkingDaysToDateString(dateString: string, days: number) {
 
 export function AddEntryForm({
   contentTypes,
+  workflows,
   action,
 }: {
   contentTypes: ContentType[];
+  /** How the post can be produced on this project — each needs its team(s) attached. */
+  workflows: WorkflowOption[];
   action: (formData: FormData) => void;
 }) {
   const [contentTypeId, setContentTypeId] = useState("");
   const [publishDate, setPublishDate] = useState("");
+  const [workflow, setWorkflow] = useState<CalendarWorkflowKey | "">(
+    () => workflows.find((w) => w.available)?.value ?? "",
+  );
 
   if (contentTypes.length === 0) {
     return (
@@ -49,10 +57,53 @@ export function AddEntryForm({
   }
 
   const selectedContentType = contentTypes.find((ct) => ct.id === contentTypeId) ?? null;
-  const minPublishDate = selectedContentType ? addWorkingDaysToDateString(todayString(), selectedContentType.contentLeadTimeDays) : undefined;
+  // The earliest Publish Date leaves enough working days for every team that starts now (see requiredLeadDays).
+  const leadDaysFor = (ct: ContentType, w: CalendarWorkflowKey | "") => (w ? requiredLeadDays(w, ct) : ct.contentLeadTimeDays);
+  const leadDays = selectedContentType ? leadDaysFor(selectedContentType, workflow) : 0;
+  const minPublishDate = selectedContentType ? addWorkingDaysToDateString(todayString(), leadDays) : undefined;
+  // Clear a chosen date that a new Content Type / workflow no longer allows.
+  const dropDateIfTooSoon = (ct: ContentType | null, w: CalendarWorkflowKey | "") => {
+    if (!ct || !publishDate) return;
+    if (publishDate < addWorkingDaysToDateString(todayString(), leadDaysFor(ct, w))) setPublishDate("");
+  };
 
   return (
     <ActionForm action={action} successMessage="Calendar entry added." className="flex flex-col gap-4">
+      <fieldset className="flex flex-col gap-1.5">
+        <legend className="mb-1.5 text-sm font-medium">Workflow</legend>
+        <div className="flex flex-col gap-1.5">
+          {workflows.map((w) => (
+            <label
+              key={w.value}
+              className={`flex items-start gap-2.5 rounded-lg border px-3 py-2 text-sm transition-colors ${
+                !w.available
+                  ? "cursor-not-allowed border-gs-gray/10 opacity-55"
+                  : workflow === w.value
+                    ? "cursor-pointer border-gs-red/50 bg-gs-red/[0.04]"
+                    : "cursor-pointer border-gs-gray/15 hover:bg-gs-light/60"
+              }`}
+            >
+              <input
+                type="radio"
+                name="workflow"
+                value={w.value}
+                required
+                disabled={!w.available}
+                checked={workflow === w.value}
+                onChange={() => {
+                  setWorkflow(w.value);
+                  dropDateIfTooSoon(selectedContentType, w.value);
+                }}
+                className="mt-0.5 h-4 w-4 accent-gs-red"
+              />
+              <span className="min-w-0">
+                <span className="block font-medium">{WORKFLOW_LABEL[w.value]}</span>
+                <span className="block text-xs text-gs-gray">{w.available ? WORKFLOW_HINT[w.value] : w.reason}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
       <div className="grid grid-cols-1 gap-3">
         <div className="flex flex-col gap-1.5">
           <label htmlFor="publishDate" className="text-sm font-medium">Publish Date</label>
@@ -75,10 +126,7 @@ export function AddEntryForm({
             value={contentTypeId}
             onChange={(e) => {
               setContentTypeId(e.target.value);
-              const nextMin = e.target.value
-                ? addWorkingDaysToDateString(todayString(), contentTypes.find((ct) => ct.id === e.target.value)!.contentLeadTimeDays)
-                : undefined;
-              if (nextMin && publishDate && publishDate < nextMin) setPublishDate("");
+              dropDateIfTooSoon(contentTypes.find((ct) => ct.id === e.target.value) ?? null, workflow);
             }}
             className="field"
           >
@@ -91,8 +139,8 @@ export function AddEntryForm({
       </div>
       {selectedContentType && (
         <p className="text-xs text-gs-gray">
-          &quot;{selectedContentType.name}&quot; needs at least {selectedContentType.contentLeadTimeDays} working days
-          before Publish Date — earliest selectable is{" "}
+          &quot;{selectedContentType.name}&quot;{workflow ? ` (${WORKFLOW_LABEL[workflow]})` : ""} needs at least {leadDays}{" "}
+          working days before Publish Date — earliest selectable is{" "}
           <span className="font-medium text-gs-black">{formatDate(minPublishDate!)}</span>.
         </p>
       )}

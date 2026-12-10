@@ -331,7 +331,7 @@ export function AppShell({
                   href={item.href}
                   onClick={() => setNavOpen(false)}
                   aria-current={active ? "page" : undefined}
-                  title={collapsed ? item.label : undefined}
+                  title={collapsed ? (item.badge ? `${item.label} (${item.badge})` : item.label) : undefined}
                   className={`relative flex min-h-10 items-center gap-3 rounded-md px-3 text-[13.5px] font-medium transition-colors ${
                     collapsed ? "md:justify-center md:px-0" : ""
                   } ${
@@ -345,6 +345,16 @@ export function AppShell({
                   )}
                   <NavIcon href={item.href} className="h-5 w-5 shrink-0" />
                   <span className={collapsed ? "md:sr-only" : ""}>{item.label}</span>
+                  {/* Count badge (e.g. open urgent tasks): right-aligned pill; on the collapsed rail it sits on the icon's corner. */}
+                  {item.badge ? (
+                    <span
+                      className={`ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-gs-red px-1.5 text-[11px] font-semibold leading-none tabular-nums text-white ${
+                        collapsed ? "md:absolute md:right-2.5 md:top-1 md:h-4 md:min-w-4 md:px-1 md:text-[10px]" : ""
+                      }`}
+                    >
+                      {item.badge > 99 ? "99+" : item.badge}
+                    </span>
+                  ) : null}
                 </Link>
               </div>
             );

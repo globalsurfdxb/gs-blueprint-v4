@@ -10,6 +10,10 @@ const PATHS: Record<string, React.ReactNode> = {
       <rect x="3" y="14" width="7" height="7" rx="1" />
     </>
   ),
+  // Flame — urgent work (the lightning bolt is already Sprints').
+  "/urgent": (
+    <path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.07-2.14-.22-4.05 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.15.43-2.29 1-3a2.5 2.5 0 0 0 2.5 2.5z" />
+  ),
   "/projects": <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />,
   "/my-tasks": (
     <>
@@ -67,6 +71,12 @@ const PATHS: Record<string, React.ReactNode> = {
     </>
   ),
   "/sprints": <path d="M13 2L4 14h7l-1 8 9-12h-7z" />,
+  "/admin/permission-sets": (
+    <>
+      <path d="M12 3l7 3v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z" />
+      <path d="M9 12l2 2 4-4" />
+    </>
+  ),
   "/admin/industries": (
     <>
       <path d="M3 21V9l6 3V9l6 3V4h6v17z" />

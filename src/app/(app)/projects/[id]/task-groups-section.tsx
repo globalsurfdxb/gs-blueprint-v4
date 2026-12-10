@@ -12,6 +12,7 @@ import { isFailure } from "@/lib/action-result";
 import { Select } from "@/components/select";
 import { SprintProgress } from "@/components/sprint-progress";
 import { bugCountsOf } from "@/lib/bug-sprints";
+import { CatalogButton } from "./catalog-button";
 
 type GroupTask = {
   id: string;
@@ -37,6 +38,8 @@ type GroupCard = {
   assignees: { id: string; name: string }[];
   hasHiddenTasks: boolean;
   canCreateTask: boolean;
+  /** This group's discipline has a Task Catalog AND the viewer may bulk-add from it (the same gate the action enforces). */
+  canUseCatalog: boolean;
   canRemove: boolean;
   totalSeconds: number | null;
   // Team Capacity (hrs/wk) — only shown on Development/QA teams (isDevQa).
@@ -386,7 +389,8 @@ export function TaskGroupsSection({
                 <div className="w-full">
                   {g.tasks.length > 0 && <SprintProgress counts={bugCountsOf(g.tasks)} size="sm" showLegend />}
                 </div>
-                <div className="sm:justify-self-end">
+                <div className="flex items-center gap-3 sm:justify-self-end">
+                  {g.canUseCatalog && <CatalogButton groupId={g.id} />}
                   {g.canRemove && (
                     <ActionForm action={removeWithId}>
                       <button type="submit" className="text-xs text-gs-gray hover:underline">

@@ -55,6 +55,7 @@ import { startTimer, stopTimer, editTimeLog } from "@/lib/actions/time-tracking"
 import { addComment, editComment, deleteComment } from "@/lib/actions/comments";
 import { addAttachment, editAttachment, deleteAttachment } from "@/lib/actions/attachments";
 import { formatDuration, secondsSince, subtractWorkingDays, MONTH_NAMES, formatDate } from "@/lib/format";
+import { WORKFLOW_LABEL, workflowOf } from "@/lib/calendar-workflow";
 import { AddSubtaskForm } from "./add-subtask-form";
 import { TaskStatusActions } from "./task-status-actions";
 import { TaskTimer } from "./task-timer";
@@ -169,7 +170,7 @@ export default async function TaskDetailPage({
     : [];
   const setTaskSprintWithId = setTaskSprint.bind(null, task.id);
 
-  const [predecessorTask, successorTask] = await Promise.all([
+  const [predecessorTask, successorTask, calendarTwin] = await Promise.all([
     task.predecessorTaskId
       ? prisma.task.findUnique({
           where: { id: task.predecessorTaskId },
@@ -188,6 +189,20 @@ export default async function TaskDetailPage({
       where: { predecessorTaskId: task.id },
       select: { id: true, name: true, description: true, status: true, group: { select: { name: true } } },
     }),
+    // "Content + Design" calendar post: the other half, worked on at the same time by the other team.
+    task.calendarWorkflow === "CONTENT_AND_DESIGN"
+      ? prisma.task.findFirst({
+          where: task.pairedContentTaskId ? { id: task.pairedContentTaskId } : { pairedContentTaskId: task.id },
+          select: {
+            id: true,
+            name: true,
+            status: true,
+            calendarApprovedAt: true,
+            group: { select: { name: true } },
+            assignedTo: { select: { name: true } },
+          },
+        })
+      : Promise.resolve(null),
   ]);
 
   const canAddSubtask = canCreateSubtaskInGroup(user, group, task);
@@ -231,6 +246,10 @@ export default async function TaskDetailPage({
   // (An urgent task raised from the calendar is a stand-alone task: no Content → Design approval chain.)
   const isCalendarTask = task.publishDate !== null && task.contentTypeId !== null && !task.isUrgent;
   const isDesignStageTask = group?.pod?.name === DESIGN_POD_NAME;
+  // How the calendar entry is produced: Content → Design (hand off on approval), Content + Design (each half approved
+  // on its own), or Design only (see calendar-workflow.ts).
+  const calendarWorkflow = isCalendarTask ? workflowOf(task) : null;
+  const isPairedContentTask = calendarWorkflow === "CONTENT_AND_DESIGN" && !isDesignStageTask;
   const canSendToNextGroup =
     task.status === "COMPLETED" && !successorTask && canReviewGroupTask(user, group) && !isCalendarTask;
   // Reject & Return (PRD 8.2.1 v1.22): a handoff-received task can be sent back to the group
@@ -242,15 +261,17 @@ export default async function TaskDetailPage({
   // terminal link (see canGiveFinalCalendarApproval below), not another source to re-send.
   const canApproveDesignHandoff =
     isCalendarTask &&
+    calendarWorkflow === "CONTENT_THEN_DESIGN" &&
     !isDesignStageTask &&
     task.status === "COMPLETED" &&
     !successorTask &&
     (await canApproveCalendarHandoff(user, project.id));
   // The chain's last link: once the Design-stage task itself is Completed, the same
   // Social Media Lead gives final sign-off — closing the loop she opened above.
+  // Also the Content half of a "Content + Design" post, which has no handoff — it's approved on its own.
   const canGiveFinalCalendarApproval =
     isCalendarTask &&
-    isDesignStageTask &&
+    (isDesignStageTask || isPairedContentTask) &&
     task.status === "COMPLETED" &&
     !task.calendarApprovedAt &&
     (await canApproveCalendarFinalDelivery(user, project.id));
@@ -442,6 +463,7 @@ export default async function TaskDetailPage({
           )}
           {task.publishDate && <DetailRow label="Publish date">{formatDate(task.publishDate)}</DetailRow>}
           {task.contentType && <DetailRow label="Content type">{task.contentType.name}</DetailRow>}
+          {calendarWorkflow && <DetailRow label="Workflow">{WORKFLOW_LABEL[calendarWorkflow]}</DetailRow>}
           {totalSeconds > 0 && <DetailRow label="Time logged">{formatDuration(totalSeconds)}</DetailRow>}
         </dl>
       </section>
@@ -770,12 +792,33 @@ export default async function TaskDetailPage({
             type="submit"
             className="btn btn-primary hover:bg-gs-red/90"
           >
-            Approve Final Delivery
+            {isPairedContentTask ? "Approve Content" : "Approve Final Delivery"}
           </button>
           <p className="mt-2 text-xs text-gs-gray">
-            Closes out this Content Calendar entry — the last step after Design has completed the work.
+            {calendarWorkflow === "CONTENT_AND_DESIGN"
+              ? calendarTwin && !calendarTwin.calendarApprovedAt
+                ? `Approves this half of the post — the entry closes once ${calendarTwin.group?.name ?? "the other team"} is approved too.`
+                : "Approves this half of the post — the other half is already approved, so this closes out the entry."
+              : calendarWorkflow === "DESIGN_ONLY"
+                ? "Closes out this Content Calendar entry — Design was the only team on it."
+                : "Closes out this Content Calendar entry — the last step after Design has completed the work."}
           </p>
         </ActionForm>
+      )}
+
+      {calendarTwin && (
+        <div className="mt-4 rounded-lg border border-gs-gray/15 bg-gs-light px-4 py-3 text-sm">
+          <p className="text-xs font-semibold uppercase text-gs-gray">
+            Same post, worked on together{calendarTwin.group ? ` · ${calendarTwin.group.name}` : ""}
+          </p>
+          <Link href={`/projects/${project.id}/tasks/${calendarTwin.id}`} className="font-medium hover:underline">
+            {calendarTwin.name}
+          </Link>
+          <p className="mt-1 text-xs text-gs-gray">
+            {calendarTwin.assignedTo?.name ?? "Unassigned"} · {statusLabel(calendarTwin.status, "STANDARD")}
+            {calendarTwin.calendarApprovedAt ? " · Approved" : ""}
+          </p>
+        </div>
       )}
 
       {(canApproveDesignHandoff || canGiveFinalCalendarApproval) && (

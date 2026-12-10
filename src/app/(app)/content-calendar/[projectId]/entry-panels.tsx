@@ -100,7 +100,8 @@ export function EntryPanels({
       {entryForm && (
         <div className={`px-5 pb-5 pt-4 ${both && tab !== "entry" ? "hidden" : ""}`}>
           <p className="mb-3 text-xs text-gs-gray">
-            Plan a post: its Content task is created for the Content team, due before the Publish Date.
+            Plan a post: choose who produces it — Content then Design, both together, or Design only. Each team&apos;s task
+            is created for its Lead, due before the Publish Date.
           </p>
           {entryForm}
         </div>
