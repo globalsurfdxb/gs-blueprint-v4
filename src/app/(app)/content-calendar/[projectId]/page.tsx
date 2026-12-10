@@ -31,6 +31,31 @@ import { PageHeader } from "@/components/page-header";
 import { StatCard } from "@/components/dashboard-ui";
 import { TaskStatusChip } from "@/components/task-chips";
 import { statusLabel } from "@/lib/bug";
+import {
+  CALENDAR_WORKFLOWS,
+  WORKFLOW_LABEL,
+  requiredLeadDays,
+  startsContent,
+  startsDesign,
+  workflowOf,
+  type CalendarWorkflowKey,
+} from "@/lib/calendar-workflow";
+
+const WORKFLOW_PILL: Record<string, string> = {
+  [WORKFLOW_LABEL.CONTENT_THEN_DESIGN]: "bg-sky-50 text-sky-700",
+  [WORKFLOW_LABEL.CONTENT_AND_DESIGN]: "bg-violet-50 text-violet-700",
+  [WORKFLOW_LABEL.DESIGN_ONLY]: "bg-amber-50 text-amber-700",
+  Urgent: "bg-gs-red/10 text-gs-red",
+};
+
+/** How an entry is produced: Content → Design, Content + Design, Design only — or Urgent. */
+function WorkflowPill({ label }: { label: string }) {
+  return (
+    <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${WORKFLOW_PILL[label] ?? "bg-gs-light text-gs-gray"}`}>
+      {label}
+    </span>
+  );
+}
 
 export default async function ContentCalendarPage({
   params,
@@ -79,19 +104,19 @@ export default async function ContentCalendarPage({
     );
   }
 
-  // The Social Media Lead plans the calendar and owns the Monthly Brief, but each entry's
-  // task is created in the project's Content Task Group (a distinct production stage) —
-  // that group must be attached too before entries can be added.
-  const contentGroup = await prisma.taskGroup.findFirst({
-    where: { projectId, pod: { name: CONTENT_POD_NAME } },
-    include: { lead: true },
-  });
-  if (!contentGroup) {
+  // The Social Media Lead plans the calendar and owns the Monthly Brief, but each entry's work is created in the
+  // project's Content and/or Design Task Groups (distinct production stages) — at least one of them must be attached
+  // before entries can be added. Which workflows are on offer depends on which are (see calendar-workflow.ts).
+  const [contentGroup, designGroup] = await Promise.all([
+    prisma.taskGroup.findFirst({ where: { projectId, pod: { name: CONTENT_POD_NAME } }, include: { lead: true } }),
+    prisma.taskGroup.findFirst({ where: { projectId, pod: { name: DESIGN_POD_NAME } }, include: { lead: true } }),
+  ]);
+  if (!contentGroup && !designGroup) {
     return (
       <div className="page-md">
         <h1 className="text-2xl font-semibold">{project.name}</h1>
         <p className="mt-4 text-sm text-gs-gray">
-          No Content Task Group is attached to this project yet — attach one from the project page before
+          No Content or Design Task Group is attached to this project yet — attach one from the project page before
           adding calendar entries (they&apos;re created there, not in Social Media&apos;s own group).
         </p>
       </div>
@@ -101,15 +126,23 @@ export default async function ContentCalendarPage({
   const monthStart = new Date(year, month - 1, 1);
   const monthEnd = new Date(year, month, 1);
 
-  // Urgent tasks (raised by the Social Media Cluster Head, possibly in the Design group too) show on the calendar
-  // beside the regular Content entries.
+  // The calendar lists one row per production task that starts with an entry: every Content-group calendar task,
+  // Design tasks that started with their entry ("Design only", or the Design half of "Content + Design"), and urgent
+  // tasks. The Design stage of the Content → Design chain is a follow-up of its Content row, not a row of its own.
   const canUrgent = canCreateUrgentCalendarTask(user, socialMediaGroup);
-  const [monthlyBrief, entries, contentTypes, designGroup] = await Promise.all([
+  const entryScope = [
+    ...(contentGroup ? [{ groupId: contentGroup.id }] : []),
+    ...(designGroup
+      ? [{ groupId: designGroup.id, calendarWorkflow: { in: ["DESIGN_ONLY" as const, "CONTENT_AND_DESIGN" as const] } }]
+      : []),
+    { isUrgent: true },
+  ];
+  const [monthlyBrief, rawEntries, contentTypes] = await Promise.all([
     prisma.monthlyBrief.findUnique({ where: { projectId_month_year: { projectId, month, year } } }),
     prisma.task.findMany({
       where: {
         projectId,
-        OR: [{ groupId: contentGroup.id }, { isUrgent: true }],
+        OR: entryScope,
         publishDate: { gte: monthStart, lt: monthEnd },
       },
       include: {
@@ -117,19 +150,49 @@ export default async function ContentCalendarPage({
         group: { select: { pod: { select: { name: true } } } },
         assignedTo: { select: { name: true } },
       },
-      orderBy: [{ publishDate: "asc" }, { isUrgent: "desc" }],
+      orderBy: [{ publishDate: "asc" }, { isUrgent: "desc" }, { createdAt: "asc" }],
     }),
     prisma.contentType.findMany({ orderBy: { name: "asc" } }),
-    prisma.taskGroup.findFirst({ where: { projectId, pod: { name: DESIGN_POD_NAME } }, include: { lead: true } }),
   ]);
+
+  // One calendar entry can be two rows (the halves of a "Content + Design" post): key them together and keep them
+  // adjacent, Content first, so the pair reads as one post.
+  const entryKeyOf = (t: (typeof rawEntries)[number]) => t.pairedContentTaskId ?? t.id;
+  const firstIndex = new Map<string, number>();
+  rawEntries.forEach((t, i) => {
+    if (!firstIndex.has(entryKeyOf(t))) firstIndex.set(entryKeyOf(t), i);
+  });
+  const entries = [...rawEntries].sort(
+    (a, b) =>
+      firstIndex.get(entryKeyOf(a))! - firstIndex.get(entryKeyOf(b))! ||
+      Number(a.group?.pod?.name === DESIGN_POD_NAME) - Number(b.group?.pod?.name === DESIGN_POD_NAME),
+  );
+  const workflowLabelOf = (t: (typeof entries)[number]) => (t.isUrgent ? "Urgent" : WORKFLOW_LABEL[workflowOf(t)]);
+  // A pair is rescheduled together, so its earliest Publish Date honours the longer of the two lead times.
+  const leadDaysOf = (t: (typeof entries)[number]) =>
+    t.contentType ? requiredLeadDays(workflowOf(t), t.contentType) : 0;
 
   // Teams the urgent-task form can send work to; each task goes to that team's Lead.
   const urgentTeams: UrgentTeam[] = canUrgent
     ? [
-        { groupId: contentGroup.id, name: "Content", leadName: contentGroup.lead.name },
+        ...(contentGroup ? [{ groupId: contentGroup.id, name: "Content", leadName: contentGroup.lead.name }] : []),
         ...(designGroup ? [{ groupId: designGroup.id, name: "Design", leadName: designGroup.lead.name }] : []),
       ]
     : [];
+
+  // Workflows the Add entry form offers: each needs the team(s) it starts to be attached. (Content → Design creates its
+  // Design task later, on approval, which then needs a Design group — the same as before.)
+  const availableWorkflows: { value: CalendarWorkflowKey; available: boolean; reason?: string }[] = CALENDAR_WORKFLOWS.map(
+    (w) => {
+      const missing = [
+        ...(startsContent(w) && !contentGroup ? ["Content"] : []),
+        ...(startsDesign(w) && !designGroup ? ["Design"] : []),
+      ];
+      return missing.length === 0
+        ? { value: w, available: true }
+        : { value: w, available: false, reason: `Needs a ${missing.join(" and ")} Task Group on this project` };
+    },
+  );
 
   const upsertBriefWithId = upsertMonthlyBrief.bind(null, projectId);
   const createEntryWithId = createCalendarEntry.bind(null, projectId);
@@ -138,20 +201,28 @@ export default async function ContentCalendarPage({
   // Preserve the selected month/year when switching views.
   const viewHref = (v: "list" | "calendar") => `?view=${v}&month=${month}&year=${year}`;
 
-  const calendarEntries = entries.map((t) => ({
-    id: t.id,
-    projectId,
-    title: t.name,
-    contentType: t.contentType?.name ?? null,
-    day: Number(t.publishDate!.toISOString().slice(8, 10)),
-    urgent: t.isUrgent,
-    team: t.group?.pod?.name ?? null,
-  }));
+  // The month grid shows one chip per post: a "Content + Design" pair is a single chip (opening its Content half).
+  const calendarEntries = entries
+    .filter((t, i) => i === entries.findIndex((u) => entryKeyOf(u) === entryKeyOf(t)))
+    .map((t) => ({
+      id: t.id,
+      projectId,
+      title: t.name,
+      contentType: t.contentType?.name ?? null,
+      day: Number(t.publishDate!.toISOString().slice(8, 10)),
+      urgent: t.isUrgent,
+      team: t.group?.pod?.name ?? null,
+      workflow: t.isUrgent ? null : WORKFLOW_LABEL[workflowOf(t)],
+    }));
 
-  // Month at a glance.
-  const urgentCount = entries.filter((t) => t.isUrgent).length;
-  const completedCount = entries.filter((t) => t.status === "COMPLETED").length;
-  const inProductionCount = entries.length - completedCount;
+  // Month at a glance — counted per post (a "Content + Design" pair is one entry, completed once both halves are).
+  const posts = new Map<string, (typeof entries)[number][]>();
+  for (const t of entries) posts.set(entryKeyOf(t), [...(posts.get(entryKeyOf(t)) ?? []), t]);
+  const postList = Array.from(posts.values());
+  const entryCount = postList.length;
+  const urgentCount = postList.filter((p) => p[0].isUrgent).length;
+  const completedCount = postList.filter((p) => p.every((t) => t.status === "COMPLETED")).length;
+  const inProductionCount = entryCount - completedCount;
   const monthLabel = `${MONTH_NAMES[month - 1]} ${year}`;
 
   const toggleBase = "flex h-8 items-center gap-1.5 rounded-lg px-4 text-[0.8125rem] font-medium transition-colors";
@@ -165,8 +236,13 @@ export default async function ContentCalendarPage({
         title={`${project.name} · Content Calendar`}
         description={
           <>
-            Social Media Lead: <span className="font-medium text-gs-black/80">{socialMediaGroup.lead.name}</span> · Content
-            Lead: <span className="font-medium text-gs-black/80">{contentGroup.lead.name}</span>
+            Social Media Lead: <span className="font-medium text-gs-black/80">{socialMediaGroup.lead.name}</span>
+            {contentGroup && (
+              <>
+                {" "}
+                · Content Lead: <span className="font-medium text-gs-black/80">{contentGroup.lead.name}</span>
+              </>
+            )}
             {designGroup && (
               <>
                 {" "}
@@ -234,7 +310,7 @@ export default async function ContentCalendarPage({
       </div>
 
       <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label={`Entries · ${MONTH_NAMES[month - 1]}`} value={entries.length} icon="calendar" />
+        <StatCard label={`Entries · ${MONTH_NAMES[month - 1]}`} value={entryCount} icon="calendar" />
         <StatCard label="In production" value={inProductionCount} icon="clock" />
         <StatCard label="Completed" value={completedCount} icon="check" />
         <StatCard label="Urgent" value={urgentCount} icon="alert" tone={urgentCount > 0 ? "danger" : "default"} attention />
@@ -273,17 +349,18 @@ export default async function ContentCalendarPage({
             <h2 className="flex items-center gap-2.5 border-b border-gs-gray/10 px-5 py-4 font-heading text-base font-semibold tracking-tight">
               Entries
               <span className="rounded-full bg-gs-light px-2 py-0.5 text-xs font-semibold tabular-nums text-gs-gray">
-                {entries.length}
+                {entryCount}
               </span>
               <span className="ml-auto text-sm font-normal text-gs-gray">{monthLabel}</span>
             </h2>
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[640px] text-sm">
+              <table className="w-full min-w-190 text-sm">
                 <thead className="border-b border-gs-gray/10 bg-gs-light/50 text-left text-[11px] font-semibold uppercase tracking-wider text-gs-gray/80">
                   <tr>
                     <th className="whitespace-nowrap px-4 py-3">Publish date</th>
                     <th className="whitespace-nowrap px-4 py-3">Topic / Title</th>
                     <th className="whitespace-nowrap px-4 py-3">Content type</th>
+                    <th className="whitespace-nowrap px-4 py-3">Workflow</th>
                     <th className="whitespace-nowrap px-4 py-3">Team</th>
                     <th className="whitespace-nowrap px-4 py-3">Status</th>
                   </tr>
@@ -291,7 +368,7 @@ export default async function ContentCalendarPage({
                 <tbody>
                   {entries.length === 0 && (
                     <tr>
-                      <td colSpan={5} className="px-4 py-12 text-center">
+                      <td colSpan={6} className="px-4 py-12 text-center">
                         <p className="font-medium text-gs-black/80">No entries for {monthLabel} yet</p>
                         <p className="mt-1 text-sm text-gs-gray">
                           {canManage || canUrgent
@@ -301,23 +378,35 @@ export default async function ContentCalendarPage({
                       </td>
                     </tr>
                   )}
-                  {entries.map((t) => (
+                  {entries.map((t, i) => {
+                    // The second half of a "Content + Design" pair: shown as a continuation of the row above (the date
+                    // and topic are shared and edited from the first row).
+                    const post = posts.get(entryKeyOf(t)) ?? [t];
+                    const isPairFollower = i > 0 && entryKeyOf(entries[i - 1]) === entryKeyOf(t);
+                    const postOpen = post.every((p) => p.status !== "COMPLETED");
+                    return (
                     <tr
                       key={t.id}
-                      className={`border-t border-gs-gray/10 align-top transition-colors hover:bg-gs-light/50 ${
-                        t.isUrgent ? "bg-gs-red/[0.07] shadow-[inset_3px_0_0_0_var(--color-gs-red)]" : ""
-                      }`}
+                      className={`align-top transition-colors hover:bg-gs-light/50 ${
+                        isPairFollower ? "border-t border-dashed border-gs-gray/15" : "border-t border-gs-gray/10"
+                      } ${t.isUrgent ? "bg-gs-red/[0.07] shadow-[inset_3px_0_0_0_var(--color-gs-red)]" : ""}`}
                     >
                       <td className="whitespace-nowrap px-4 py-3">
-                        <EditEntryDate
-                          publishDateIso={t.publishDate!.toISOString().slice(0, 10)}
-                          contentLeadTimeDays={t.contentType?.contentLeadTimeDays ?? 0}
-                          editable={canManage && t.status !== "COMPLETED" && !t.isUrgent}
-                          action={updateCalendarEntryDate.bind(null, projectId, t.id)}
-                        />
-                        <span className="mt-0.5 block text-xs text-gs-gray">
-                          {t.publishDate!.toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" })}
-                        </span>
+                        {isPairFollower ? (
+                          <span className="text-xs text-gs-gray">Same post ↑</span>
+                        ) : (
+                          <>
+                            <EditEntryDate
+                              publishDateIso={t.publishDate!.toISOString().slice(0, 10)}
+                              contentLeadTimeDays={leadDaysOf(t)}
+                              editable={canManage && postOpen && !t.isUrgent}
+                              action={updateCalendarEntryDate.bind(null, projectId, t.id)}
+                            />
+                            <span className="mt-0.5 block text-xs text-gs-gray">
+                              {t.publishDate!.toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" })}
+                            </span>
+                          </>
+                        )}
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex flex-wrap items-center gap-2">
@@ -325,7 +414,7 @@ export default async function ContentCalendarPage({
                           <EditEntryTitle
                             title={t.name}
                             taskHref={`/projects/${projectId}/tasks/${t.id}`}
-                            editable={t.status !== "COMPLETED" && !t.isUrgent}
+                            editable={!isPairFollower && postOpen && !t.isUrgent}
                             action={updateCalendarEntryTitle.bind(null, projectId, t.id)}
                           />
                         </div>
@@ -340,6 +429,9 @@ export default async function ContentCalendarPage({
                         )}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3">
+                        <WorkflowPill label={workflowLabelOf(t)} />
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3">
                         <span className="block font-medium text-gs-black/80">{t.group?.pod?.name ?? "—"}</span>
                         <span className="block text-xs text-gs-gray">{t.assignedTo?.name ?? "Unassigned"}</span>
                       </td>
@@ -347,7 +439,8 @@ export default async function ContentCalendarPage({
                         <TaskStatusChip status={t.status} label={statusLabel(t.status, "STANDARD")} />
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -363,7 +456,9 @@ export default async function ContentCalendarPage({
                       id: ct.id,
                       name: ct.name,
                       contentLeadTimeDays: ct.contentLeadTimeDays,
+                      designLeadTimeDays: ct.designLeadTimeDays,
                     }))}
+                    workflows={availableWorkflows}
                     action={createEntryWithId}
                   />
                 ) : undefined

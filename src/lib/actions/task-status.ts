@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { canAdvanceTask, canRecordBugVerdict, canToggleHoldTask, isSocialMediaProjectReviewer } from "@/lib/permissions";
 import { notifyUsers } from "@/lib/notifications";
+import { notifyTaskCompleted } from "@/lib/task-completion-notify";
 import { runAction } from "@/lib/run-action";
 import { computeStatusOptions, explainBlockedMove } from "@/lib/task-status-flow";
 import {
@@ -113,12 +114,9 @@ async function approveTaskCore(taskId: string): Promise<Done> {
   // A Completed task can't keep accruing time — auto-stop any timer still running on it.
   await stopOpenTimers(taskId, completedAt);
 
-  await notifyUsers([task.createdById, group?.leadUserId], {
-    type: "COMPLETED",
-    message: `"${task.name}" was marked Completed.`,
-    relatedTaskId: task.id,
-    relatedProjectId: project.id,
-  });
+  // The group Lead and creator hear about it — and, for a Content or Design deliverable, the people waiting on it and
+  // the project's Dependency Tracker (see task-completion-notify.ts). Never the person who just completed it.
+  await notifyTaskCompleted({ task, group, actor: user });
 
   // Content Calendar tasks do NOT auto-forward to Design on this approval — that's the Content
   // group's own Lead signing off on their team's work, not final clearance (see

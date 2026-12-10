@@ -6,6 +6,8 @@ import { updateUser, setUserPassword, changeUserRole, deleteUser, reassignAndDel
 import { EditRoleForm } from "./edit-role-form";
 import { DeleteUserButton } from "./delete-user-button";
 import { ReassignDeleteForm } from "./reassign-delete-form";
+import { AssignAccessRoles } from "./assign-access-roles";
+import { labelsFor } from "@/lib/access/catalog";
 import { PageHeader } from "@/components/page-header";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { PasswordInput } from "@/components/password-input";
@@ -27,10 +29,15 @@ export default async function EditUserPage({ params }: { params: Promise<{ id: s
   }
 
   const { id } = await params;
-  const [user, clusters, activeUsers] = await Promise.all([
+  const [user, clusters, activeUsers, allAccessRoles] = await Promise.all([
     prisma.user.findUnique({
       where: { id },
-      include: { roles: { include: { cluster: true, pod: true, restrictedPods: { include: { pod: true } } } } },
+      include: {
+        roles: { include: { cluster: true, pod: true, restrictedPods: { include: { pod: true } } } },
+        accessRoleGrants: {
+          include: { accessRole: { include: { permissions: { select: { permission: true } } } } },
+        },
+      },
     }),
     prisma.cluster.findMany({ include: { pods: true }, orderBy: { name: "asc" } }),
     prisma.user.findMany({
@@ -38,9 +45,18 @@ export default async function EditUserPage({ params }: { params: Promise<{ id: s
       include: { roles: { include: { pod: true } } },
       orderBy: { name: "asc" },
     }),
+    prisma.accessRole.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }),
   ]);
 
   if (!user) notFound();
+
+  const assignedAccessRoles = user.accessRoleGrants.map((g) => ({
+    id: g.accessRole.id,
+    name: g.accessRole.name,
+    permissionLabels: labelsFor(g.accessRole.permissions.map((p) => p.permission)),
+  }));
+  const assignedIds = new Set(assignedAccessRoles.map((r) => r.id));
+  const availableAccessRoles = allAccessRoles.filter((r) => !assignedIds.has(r.id));
 
   const updateUserWithId = updateUser.bind(null, user.id);
   const setUserPasswordWithId = setUserPassword.bind(null, user.id);
@@ -121,40 +137,12 @@ export default async function EditUserPage({ params }: { params: Promise<{ id: s
           </p>
         </div>
 
-        <div className="flex flex-col gap-1">
-          <label className="flex items-center gap-2 text-sm font-medium">
-            <input type="checkbox" name="isQa" defaultChecked={user.isQa} />
-            QA tester
-          </label>
-          <p className="ml-6 text-xs text-gs-gray">
-            On a Bug-Tracking team (e.g. Dev): can close or reopen a bug once it is Ready for Retest, alongside the team
-            Lead. Developers who aren&apos;t marked as QA can move a bug up to Ready for Retest but not close it.
-          </p>
-        </div>
-
-        <div className="flex flex-col gap-1">
-          <label className="flex items-center gap-2 text-sm font-medium">
-            <input type="checkbox" name="dashboardAccess" defaultChecked={user.dashboardAccess} />
-            Dashboard access
-          </label>
-          <p className="ml-6 text-xs text-gs-gray">
-            Grants the oversight Dashboard to someone whose role doesn&apos;t get it by default (e.g. an Account
-            Manager). They see it scoped to their own cluster. Admins and Cluster Heads always have the Dashboard, so
-            this has no effect for them.
-          </p>
-        </div>
-
-        <div className="flex flex-col gap-1">
-          <label className="flex items-center gap-2 text-sm font-medium">
-            <input type="checkbox" name="reportsAccess" defaultChecked={user.reportsAccess} />
-            Reports access
-          </label>
-          <p className="ml-6 text-xs text-gs-gray">
-            Grants the oversight Reports (Overdue Tasks, Time by Client) to someone whose role doesn&apos;t get them by
-            default (e.g. a Lead). They see them scoped to their own cluster. Admins, Cluster Heads and cluster Account
-            Managers always have Reports, so this has no effect for them.
-          </p>
-        </div>
+        <p className="rounded-md bg-gs-light/60 px-3 py-2 text-xs text-gs-gray">
+          Dashboard, Reports and QA (close/reopen bugs) access are now granted through{" "}
+          <a href="/admin/permission-sets" className="text-gs-red hover:underline">Permission Sets</a> — create a set with
+          the <strong>View Dashboard</strong>, <strong>View Reports</strong> or <strong>QA — Close / Reopen Bugs</strong>{" "}
+          permission and assign it below.
+        </p>
 
         <div className="mt-2 flex items-center gap-3">
           <button
@@ -270,6 +258,16 @@ export default async function EditUserPage({ params }: { params: Promise<{ id: s
             );
           })}
         </div>
+      </div>
+
+      <div className="mt-8">
+        <h2 className="text-sm font-semibold uppercase text-gs-gray">Permission Sets</h2>
+        <p className="mt-1 text-xs text-gs-gray">
+          Admin-managed bundles of permissions, added on top of the base role above (they only ever widen access).
+          Define them in{" "}
+          <a href="/admin/permission-sets" className="text-gs-red hover:underline">Admin → Permission Sets</a>.
+        </p>
+        <AssignAccessRoles userId={user.id} assigned={assignedAccessRoles} available={availableAccessRoles} />
       </div>
     </div>
   );

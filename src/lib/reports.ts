@@ -2,7 +2,8 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { formatDate } from "@/lib/format";
 import type { CurrentUser } from "@/lib/auth";
-import { isAdmin, isContributor } from "@/lib/permissions";
+import { isAdmin, isContributor, hasPermission } from "@/lib/permissions";
+import { PERMISSION } from "@/lib/access/catalog";
 import { daysOverdue } from "@/lib/timezone";
 import { secondsSince } from "@/lib/format";
 import type { Prisma } from "@/generated/prisma/client";
@@ -72,13 +73,14 @@ function getReportScopeRaw(user: CurrentUser): ReportScope {
     };
   }
 
-  // Admin-granted Reports access (User.reportsAccess) for a role that doesn't get the oversight
-  // reports by default — scoped to the user's own cluster, mirroring the Dashboard-access grant.
-  // Checked before the Lead branch so a granted Lead gets cluster-wide oversight (the point of the
-  // grant) rather than only their own team. Uses the same "any cluster-bearing role" resolution the
-  // dashboard uses. A grantee with no cluster (e.g. an Accountant) falls through — the grant is for
-  // cluster oversight, and agency-wide would over-expose — landing on the fail-closed empty scope.
-  if (user.reportsAccess) {
+  // Granted Reports access — via an assigned Access Role (the "View Reports" permission) — for a role
+  // that doesn't get the oversight reports by default. Scoped to
+  // the user's own cluster, mirroring the Dashboard grant. Checked before the Lead branch so a
+  // granted Lead gets cluster-wide oversight (the point of the grant) rather than only their own
+  // team. Uses the same "any cluster-bearing role" resolution the dashboard uses. A grantee with no
+  // cluster (e.g. an Accountant) falls through — the grant is for cluster oversight, and agency-wide
+  // would over-expose — landing on the fail-closed empty scope.
+  if (hasPermission(user, PERMISSION.VIEW_REPORTS)) {
     const scoped = user.roles.find((r) => r.clusterId);
     if (scoped?.clusterId) {
       const cid = scoped.clusterId;

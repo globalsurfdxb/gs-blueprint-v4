@@ -63,7 +63,15 @@ export default async function ContentCalendarIndexPage({
     ? await Promise.all([
         prisma.task.findMany({
           where: { projectId: { in: ids }, publishDate: { gte: monthStart, lt: monthEnd }, parentTaskId: null },
-          select: { projectId: true, status: true, isUrgent: true, group: { select: { pod: { select: { name: true } } } } },
+          select: {
+            projectId: true,
+            status: true,
+            isUrgent: true,
+            calendarWorkflow: true,
+            // The Design half of a "Content + Design" post — the post is still in production until both are done.
+            pairedDesignTask: { select: { status: true } },
+            group: { select: { pod: { select: { name: true } } } },
+          },
         }),
         prisma.task.findMany({
           where: { projectId: { in: ids }, publishDate: { gte: todayUtc }, status: { not: "COMPLETED" }, parentTaskId: null },
@@ -73,13 +81,14 @@ export default async function ContentCalendarIndexPage({
       ])
     : [[], []];
 
-  // The calendar lists Content-stage entries and urgent tasks (Design-stage follow-ups aren't separate entries).
+  // One count per post: its Content task (Content → Design, or the Content half of Content + Design), a Design-only
+  // task, or an urgent task. Design-stage follow-ups and the Design half of a pair aren't separate entries.
   const stats = new Map<string, { entries: number; inProduction: number; urgent: number }>();
   for (const t of monthTasks) {
-    if (!t.isUrgent && t.group?.pod?.name !== CONTENT_POD_NAME) continue;
+    if (!t.isUrgent && t.group?.pod?.name !== CONTENT_POD_NAME && t.calendarWorkflow !== "DESIGN_ONLY") continue;
     const s = stats.get(t.projectId) ?? { entries: 0, inProduction: 0, urgent: 0 };
     s.entries += 1;
-    if (t.status !== "COMPLETED") s.inProduction += 1;
+    if (t.status !== "COMPLETED" || (t.pairedDesignTask && t.pairedDesignTask.status !== "COMPLETED")) s.inProduction += 1;
     if (t.isUrgent) s.urgent += 1;
     stats.set(t.projectId, s);
   }

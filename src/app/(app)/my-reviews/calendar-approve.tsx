@@ -10,7 +10,9 @@ import { isFailure } from "@/lib/action-result";
 import { Spinner } from "@/components/spinner";
 import { useToast } from "@/components/toast";
 
-export type CalendarStage = "content" | "design";
+/** content: Content → Design chain, approval hands off to Design. content-final: the Content half of a
+ * "Content + Design" post, approved on its own. design: any Design-stage task's final approval. */
+export type CalendarStage = "content" | "content-final" | "design";
 
 /** Runs the same server action the task page's Approve button uses, so the rules are identical. */
 function approveOne(taskId: string, stage: CalendarStage) {
@@ -20,11 +22,13 @@ function approveOne(taskId: string, stage: CalendarStage) {
 
 const LABEL: Record<CalendarStage, string> = {
   content: "Approve → Design",
+  "content-final": "Approve content",
   design: "Approve final delivery",
 };
 
 const DONE: Record<CalendarStage, string> = {
   content: "Approved and sent to Design.",
+  "content-final": "Content approved.",
   design: "Final delivery approved.",
 };
 

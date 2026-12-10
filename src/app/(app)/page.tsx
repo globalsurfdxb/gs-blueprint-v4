@@ -12,6 +12,8 @@ import { statusLabel } from "@/lib/bug";
 import { getBugDashboardData, type BugDashboardData } from "@/lib/bug-dashboard";
 import { BugDashboardSection } from "@/components/bug-dashboard";
 import { DashboardHero, EmptyState, HeroPill, ProjectLabel, SectionCard, StatCard } from "@/components/dashboard-ui";
+import { getUrgentTasks, type UrgentTask } from "@/lib/urgent-tasks";
+import { UrgentTaskTable } from "@/components/urgent-task-table";
 
 
 
@@ -169,13 +171,25 @@ function SprintProgressSection({ data }: { data: SprintProgressData }) {
   );
 }
 
+/** Open urgent tasks in the viewer's scope — the same list (and count) as the sidebar's Urgent item and the
+ * Urgent page. Always rendered, so its "all clear" state shows too. */
+function UrgentSection({ tasks }: { tasks: UrgentTask[] }) {
+  return (
+    <SectionCard id="urgent-tasks" title="Urgent Tasks" href="/urgent" count={tasks.length} className="mt-8">
+      <UrgentTaskTable tasks={tasks} emptyText="No urgent tasks right now." />
+    </SectionCard>
+  );
+}
+
 function LeadDashboard({
   data,
+  urgentTasks,
   sprintProgress,
   bugData,
   user,
 }: {
   data: LeadDashboardData;
+  urgentTasks: UrgentTask[];
   sprintProgress: SprintProgressData;
   bugData: BugDashboardData;
   user: { name: string; location: string };
@@ -195,7 +209,8 @@ function LeadDashboard({
   }
 
   const overdueN = data.overdueTasks.length;
-  const needsAction = data.reviewCount + data.unassignedCount + overdueN + data.flaggedCount;
+  const urgentN = urgentTasks.length;
+  const needsAction = urgentN + data.reviewCount + data.unassignedCount + overdueN + data.flaggedCount;
 
   return (
     <div>
@@ -209,6 +224,7 @@ function LeadDashboard({
             <HeroPill tone="ok">All clear — nothing waiting on you</HeroPill>
           ) : (
             <>
+              {urgentN > 0 && <HeroPill tone="danger" href="#urgent-tasks">{urgentN} urgent</HeroPill>}
               {data.reviewCount > 0 && <HeroPill tone="warn" href="/my-reviews">{data.reviewCount} awaiting your review</HeroPill>}
               {data.unassignedCount > 0 && <HeroPill tone="danger" href="/my-reviews?view=unassigned">{data.unassignedCount} unassigned</HeroPill>}
               {overdueN > 0 && (
@@ -233,6 +249,8 @@ function LeadDashboard({
           <StatCard icon="revision" attention label="Revision-Flagged" value={data.flaggedCount} tone={data.flaggedCount > 0 ? "danger" : "default"} href="/my-reviews?view=flagged" />
         </div>
       </section>
+
+      <UrgentSection tasks={urgentTasks} />
 
       {sprintProgress.inScope && (
         <div className="mt-8">
@@ -341,12 +359,15 @@ export default async function DashboardPage() {
   // "My Team" roll-up; everyone else lands on their own task list, their real home.
   if (!canViewDashboard(user)) {
     if (isLead(user)) {
-      const [leadData, sprintProgress, bugData] = await Promise.all([
+      const [leadData, urgentTasks, sprintProgress, bugData] = await Promise.all([
         getLeadDashboardData(user),
+        getUrgentTasks(user),
         getSprintProgressData(user),
         getBugDashboardData(user),
       ]);
-      return <LeadDashboard data={leadData} sprintProgress={sprintProgress} bugData={bugData} user={user} />;
+      return (
+        <LeadDashboard data={leadData} urgentTasks={urgentTasks} sprintProgress={sprintProgress} bugData={bugData} user={user} />
+      );
     }
     // A view-only Dependency Tracker (PRD 8.13) has no task list of their own — their home is
     // the dependency queue. Only redirect there if they actually hold a designation.
@@ -356,8 +377,9 @@ export default async function DashboardPage() {
     redirect(trackerCount > 0 ? "/dependencies" : hasPersonalTaskList(user) ? "/my-tasks" : "/projects");
   }
 
-  const [data, sprintProgress, bugData] = await Promise.all([
+  const [data, urgentTasks, sprintProgress, bugData] = await Promise.all([
     getDashboardData(user),
+    getUrgentTasks(user),
     getSprintProgressData(user),
     getBugDashboardData(user),
   ]);
@@ -368,7 +390,8 @@ export default async function DashboardPage() {
 
   const overdueN = data.overdueTasks.length;
   const dueTodayN = data.dueTodayTasks.length;
-  const allClear = overdueN === 0 && dueTodayN === 0;
+  const urgentN = urgentTasks.length;
+  const allClear = urgentN === 0 && overdueN === 0 && dueTodayN === 0;
 
   return (
     <div>
@@ -379,9 +402,14 @@ export default async function DashboardPage() {
         action={{ href: "/projects", label: "View projects" }}
         pills={
           allClear ? (
-            <HeroPill tone="ok">All clear — nothing overdue or due today</HeroPill>
+            <HeroPill tone="ok">All clear — nothing urgent, overdue or due today</HeroPill>
           ) : (
             <>
+              {urgentN > 0 && (
+                <HeroPill tone="danger" href="#urgent-tasks">
+                  {urgentN} urgent
+                </HeroPill>
+              )}
               {overdueN > 0 && (
                 <HeroPill tone="danger" href="#overdue-tasks">
                   {overdueN} overdue {overdueN === 1 ? "task" : "tasks"}
@@ -423,6 +451,8 @@ export default async function DashboardPage() {
           </div>
         </section>
       </div>
+
+      <UrgentSection tasks={urgentTasks} />
 
       {sprintProgress.inScope && (
         <div className="mt-8">

@@ -1,0 +1,1568 @@
+{
+  "source": "SEO task catalog (GS Digital) — generated from the shared Google Sheet",
+  "pod": "SEO",
+  "generatedAt": "2026-12-10",
+  "count": 195,
+  "items": [
+    {
+      "category": "Project Onboarding & Access Setup",
+      "name": "Collect client brief & questionnaire",
+      "frequency": "ONE_TIME",
+      "defaultOwnerLabel": "SEO Team Lead",
+      "priority": "HIGH",
+      "sortOrder": 0
+    },
+    {
+      "category": "Project Onboarding & Access Setup",
+      "name": "Get GA4 access",
+      "frequency": "ONE_TIME",
+      "defaultOwnerLabel": "SEO Team Lead",
+      "priority": "HIGH",
+      "sortOrder": 1
+    },
+    {
+      "category": "Project Onboarding & Access Setup",
+      "name": "Get Google Search Console access",
+      "frequency": "ONE_TIME",
+      "defaultOwnerLabel": "SEO Team Lead",
+      "priority": "HIGH",
+      "sortOrder": 2
+    },
+    {
+      "category": "Project Onboarding & Access Setup",
+      "name": "Get GTM access",
+      "frequency": "ONE_TIME",
+      "defaultOwnerLabel": "SEO Team Lead",
+      "priority": "HIGH",
+      "sortOrder": 3
+    },
+    {
+      "category": "Project Onboarding & Access Setup",
+      "name": "Get CMS / website admin access",
+      "frequency": "ONE_TIME",
+      "defaultOwnerLabel": "SEO Team Lead",
+      "priority": "HIGH",
+      "sortOrder": 4
+    },
+    {
+      "category": "Project Onboarding & Access Setup",
+      "name": "Get hosting / DNS access",
+      "frequency": "ONE_TIME",
+      "defaultOwnerLabel": "SEO Team Lead",
+      "priority": "HIGH",
+      "sortOrder": 5
+    },
+    {
+      "category": "Project Onboarding & Access Setup",
+      "name": "Get Google Business Profile access",
+      "frequency": "ONE_TIME",
+      "defaultOwnerLabel": "SEO Team Lead",
+      "priority": "HIGH",
+      "sortOrder": 6
+    },
+    {
+      "category": "Project Onboarding & Access Setup",
+      "name": "Record baseline metrics snapshot",
+      "frequency": "ONE_TIME",
+      "defaultOwnerLabel": "SEO Team Lead",
+      "priority": "HIGH",
+      "sortOrder": 7
+    },
+    {
+      "category": "Project Onboarding & Access Setup",
+      "name": "Set up project folder & documentation",
+      "frequency": "ONE_TIME",
+      "defaultOwnerLabel": "SEO Team Lead",
+      "priority": "HIGH",
+      "sortOrder": 8
+    },
+    {
+      "category": "SEO Audit (Baseline)",
+      "name": "Full site crawl",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "SEO Team Lead",
+      "priority": "HIGH",
+      "sortOrder": 9
+    },
+    {
+      "category": "SEO Audit (Baseline)",
+      "name": "Technical SEO audit",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "SEO Team Lead",
+      "priority": "HIGH",
+      "sortOrder": 10
+    },
+    {
+      "category": "SEO Audit (Baseline)",
+      "name": "On-page SEO audit",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "SEO Team Lead",
+      "priority": "HIGH",
+      "sortOrder": 11
+    },
+    {
+      "category": "SEO Audit (Baseline)",
+      "name": "Content audit",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "SEO Team Lead",
+      "priority": "HIGH",
+      "sortOrder": 12
+    },
+    {
+      "category": "SEO Audit (Baseline)",
+      "name": "Backlink profile audit",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "SEO Team Lead",
+      "priority": "HIGH",
+      "sortOrder": 13
+    },
+    {
+      "category": "SEO Audit (Baseline)",
+      "name": "Local SEO audit",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "SEO Team Lead",
+      "priority": "HIGH",
+      "sortOrder": 14
+    },
+    {
+      "category": "SEO Audit (Baseline)",
+      "name": "Compile audit report",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "SEO Team Lead",
+      "priority": "HIGH",
+      "sortOrder": 15
+    },
+    {
+      "category": "SEO Audit (Baseline)",
+      "name": "Present audit findings to client",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "SEO Team Lead",
+      "priority": "HIGH",
+      "sortOrder": 16
+    },
+    {
+      "category": "Competitor Analysis",
+      "name": "Identify organic competitors",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "HIGH",
+      "sortOrder": 17
+    },
+    {
+      "category": "Competitor Analysis",
+      "name": "Keyword gap analysis",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "HIGH",
+      "sortOrder": 18
+    },
+    {
+      "category": "Competitor Analysis",
+      "name": "Content gap analysis",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "HIGH",
+      "sortOrder": 19
+    },
+    {
+      "category": "Competitor Analysis",
+      "name": "Backlink gap analysis",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "HIGH",
+      "sortOrder": 20
+    },
+    {
+      "category": "Competitor Analysis",
+      "name": "SERP feature analysis",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "HIGH",
+      "sortOrder": 21
+    },
+    {
+      "category": "Competitor Analysis",
+      "name": "Competitor analysis report",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "HIGH",
+      "sortOrder": 22
+    },
+    {
+      "category": "Keyword Research & Mapping",
+      "name": "Seed keyword list",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "HIGH",
+      "sortOrder": 23
+    },
+    {
+      "category": "Keyword Research & Mapping",
+      "name": "Keyword research & volume extraction",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "HIGH",
+      "sortOrder": 24
+    },
+    {
+      "category": "Keyword Research & Mapping",
+      "name": "Keyword clustering",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "HIGH",
+      "sortOrder": 25
+    },
+    {
+      "category": "Keyword Research & Mapping",
+      "name": "Search intent mapping",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "HIGH",
+      "sortOrder": 26
+    },
+    {
+      "category": "Keyword Research & Mapping",
+      "name": "Keyword-to-URL mapping",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "HIGH",
+      "sortOrder": 27
+    },
+    {
+      "category": "Keyword Research & Mapping",
+      "name": "Priority scoring",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "HIGH",
+      "sortOrder": 28
+    },
+    {
+      "category": "Keyword Research & Mapping",
+      "name": "Client keyword approval",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "HIGH",
+      "sortOrder": 29
+    },
+    {
+      "category": "SEO Strategy & Roadmap",
+      "name": "Define goals & KPIs",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "SEO Team Lead",
+      "priority": "HIGH",
+      "sortOrder": 30
+    },
+    {
+      "category": "SEO Strategy & Roadmap",
+      "name": "Quick wins list",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "SEO Team Lead",
+      "priority": "HIGH",
+      "sortOrder": 31
+    },
+    {
+      "category": "SEO Strategy & Roadmap",
+      "name": "90-day roadmap",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "SEO Team Lead",
+      "priority": "HIGH",
+      "sortOrder": 32
+    },
+    {
+      "category": "SEO Strategy & Roadmap",
+      "name": "Resource & timeline plan",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "SEO Team Lead",
+      "priority": "HIGH",
+      "sortOrder": 33
+    },
+    {
+      "category": "SEO Strategy & Roadmap",
+      "name": "Client strategy approval",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "SEO Team Lead",
+      "priority": "HIGH",
+      "sortOrder": 34
+    },
+    {
+      "category": "Crawlability & Indexation",
+      "name": "Robots.txt review & update",
+      "frequency": "MONTHLY",
+      "defaultOwnerLabel": "Technical SEO",
+      "priority": "HIGH",
+      "sortOrder": 35
+    },
+    {
+      "category": "Crawlability & Indexation",
+      "name": "XML sitemap creation / update",
+      "frequency": "MONTHLY",
+      "defaultOwnerLabel": "Technical SEO",
+      "priority": "HIGH",
+      "sortOrder": 36
+    },
+    {
+      "category": "Crawlability & Indexation",
+      "name": "Submit sitemap to GSC",
+      "frequency": "MONTHLY",
+      "defaultOwnerLabel": "Technical SEO",
+      "priority": "HIGH",
+      "sortOrder": 37
+    },
+    {
+      "category": "Crawlability & Indexation",
+      "name": "GSC page indexing errors review",
+      "frequency": "MONTHLY",
+      "defaultOwnerLabel": "Technical SEO",
+      "priority": "HIGH",
+      "sortOrder": 38
+    },
+    {
+      "category": "Crawlability & Indexation",
+      "name": "Noindex / nofollow review",
+      "frequency": "MONTHLY",
+      "defaultOwnerLabel": "Technical SEO",
+      "priority": "HIGH",
+      "sortOrder": 39
+    },
+    {
+      "category": "Crawlability & Indexation",
+      "name": "Crawl budget optimization",
+      "frequency": "MONTHLY",
+      "defaultOwnerLabel": "Technical SEO",
+      "priority": "HIGH",
+      "sortOrder": 40
+    },
+    {
+      "category": "Technical Fixes",
+      "name": "Fix 404 errors & broken links",
+      "frequency": "ONGOING",
+      "defaultOwnerLabel": "Technical SEO",
+      "priority": "HIGH",
+      "sortOrder": 41
+    },
+    {
+      "category": "Technical Fixes",
+      "name": "Fix redirect chains & loops",
+      "frequency": "ONGOING",
+      "defaultOwnerLabel": "Technical SEO",
+      "priority": "HIGH",
+      "sortOrder": 42
+    },
+    {
+      "category": "Technical Fixes",
+      "name": "Canonical tag implementation",
+      "frequency": "ONGOING",
+      "defaultOwnerLabel": "Technical SEO",
+      "priority": "HIGH",
+      "sortOrder": 43
+    },
+    {
+      "category": "Technical Fixes",
+      "name": "Resolve duplicate content",
+      "frequency": "ONGOING",
+      "defaultOwnerLabel": "Technical SEO",
+      "priority": "HIGH",
+      "sortOrder": 44
+    },
+    {
+      "category": "Technical Fixes",
+      "name": "HTTPS & mixed content fixes",
+      "frequency": "ONGOING",
+      "defaultOwnerLabel": "Technical SEO",
+      "priority": "HIGH",
+      "sortOrder": 45
+    },
+    {
+      "category": "Technical Fixes",
+      "name": "Pagination handling",
+      "frequency": "ONGOING",
+      "defaultOwnerLabel": "Technical SEO",
+      "priority": "HIGH",
+      "sortOrder": 46
+    },
+    {
+      "category": "Technical Fixes",
+      "name": "Developer handover & QA",
+      "frequency": "ONGOING",
+      "defaultOwnerLabel": "Technical SEO",
+      "priority": "HIGH",
+      "sortOrder": 47
+    },
+    {
+      "category": "Site Speed & Core Web Vitals",
+      "name": "PageSpeed / CWV analysis",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "Technical SEO",
+      "priority": "HIGH",
+      "sortOrder": 48
+    },
+    {
+      "category": "Site Speed & Core Web Vitals",
+      "name": "LCP optimization",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "Technical SEO",
+      "priority": "HIGH",
+      "sortOrder": 49
+    },
+    {
+      "category": "Site Speed & Core Web Vitals",
+      "name": "INP optimization",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "Technical SEO",
+      "priority": "HIGH",
+      "sortOrder": 50
+    },
+    {
+      "category": "Site Speed & Core Web Vitals",
+      "name": "CLS optimization",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "Technical SEO",
+      "priority": "HIGH",
+      "sortOrder": 51
+    },
+    {
+      "category": "Site Speed & Core Web Vitals",
+      "name": "Image compression & next-gen formats",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "Technical SEO",
+      "priority": "HIGH",
+      "sortOrder": 52
+    },
+    {
+      "category": "Site Speed & Core Web Vitals",
+      "name": "Caching & minification",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "Technical SEO",
+      "priority": "HIGH",
+      "sortOrder": 53
+    },
+    {
+      "category": "Site Speed & Core Web Vitals",
+      "name": "Render-blocking script fixes",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "Technical SEO",
+      "priority": "HIGH",
+      "sortOrder": 54
+    },
+    {
+      "category": "Site Speed & Core Web Vitals",
+      "name": "Developer handover & QA",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "Technical SEO",
+      "priority": "HIGH",
+      "sortOrder": 55
+    },
+    {
+      "category": "Mobile Optimization",
+      "name": "Mobile usability audit",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "Technical SEO",
+      "priority": "MEDIUM",
+      "sortOrder": 56
+    },
+    {
+      "category": "Mobile Optimization",
+      "name": "Responsive layout checks",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "Technical SEO",
+      "priority": "MEDIUM",
+      "sortOrder": 57
+    },
+    {
+      "category": "Mobile Optimization",
+      "name": "Tap target & font size fixes",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "Technical SEO",
+      "priority": "MEDIUM",
+      "sortOrder": 58
+    },
+    {
+      "category": "Mobile Optimization",
+      "name": "Mobile rendering test",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "Technical SEO",
+      "priority": "MEDIUM",
+      "sortOrder": 59
+    },
+    {
+      "category": "Site Architecture & URL Structure",
+      "name": "URL structure review & cleanup",
+      "frequency": "AS_NEEDED",
+      "defaultOwnerLabel": "Technical SEO",
+      "priority": "MEDIUM",
+      "sortOrder": 60
+    },
+    {
+      "category": "Site Architecture & URL Structure",
+      "name": "Navigation & menu optimization",
+      "frequency": "AS_NEEDED",
+      "defaultOwnerLabel": "Technical SEO",
+      "priority": "MEDIUM",
+      "sortOrder": 61
+    },
+    {
+      "category": "Site Architecture & URL Structure",
+      "name": "Breadcrumb implementation",
+      "frequency": "AS_NEEDED",
+      "defaultOwnerLabel": "Technical SEO",
+      "priority": "MEDIUM",
+      "sortOrder": 62
+    },
+    {
+      "category": "Site Architecture & URL Structure",
+      "name": "Click-depth analysis",
+      "frequency": "AS_NEEDED",
+      "defaultOwnerLabel": "Technical SEO",
+      "priority": "MEDIUM",
+      "sortOrder": 63
+    },
+    {
+      "category": "Site Architecture & URL Structure",
+      "name": "Orphan page identification",
+      "frequency": "AS_NEEDED",
+      "defaultOwnerLabel": "Technical SEO",
+      "priority": "MEDIUM",
+      "sortOrder": 64
+    },
+    {
+      "category": "Schema / Structured Data",
+      "name": "Organization schema",
+      "frequency": "AS_NEEDED",
+      "defaultOwnerLabel": "Technical SEO",
+      "priority": "MEDIUM",
+      "sortOrder": 65
+    },
+    {
+      "category": "Schema / Structured Data",
+      "name": "LocalBusiness schema",
+      "frequency": "AS_NEEDED",
+      "defaultOwnerLabel": "Technical SEO",
+      "priority": "MEDIUM",
+      "sortOrder": 66
+    },
+    {
+      "category": "Schema / Structured Data",
+      "name": "Breadcrumb schema",
+      "frequency": "AS_NEEDED",
+      "defaultOwnerLabel": "Technical SEO",
+      "priority": "MEDIUM",
+      "sortOrder": 67
+    },
+    {
+      "category": "Schema / Structured Data",
+      "name": "Article / Blog schema",
+      "frequency": "AS_NEEDED",
+      "defaultOwnerLabel": "Technical SEO",
+      "priority": "MEDIUM",
+      "sortOrder": 68
+    },
+    {
+      "category": "Schema / Structured Data",
+      "name": "FAQ schema",
+      "frequency": "AS_NEEDED",
+      "defaultOwnerLabel": "Technical SEO",
+      "priority": "MEDIUM",
+      "sortOrder": 69
+    },
+    {
+      "category": "Schema / Structured Data",
+      "name": "Product / Service schema",
+      "frequency": "AS_NEEDED",
+      "defaultOwnerLabel": "Technical SEO",
+      "priority": "MEDIUM",
+      "sortOrder": 70
+    },
+    {
+      "category": "Schema / Structured Data",
+      "name": "Schema validation & testing",
+      "frequency": "AS_NEEDED",
+      "defaultOwnerLabel": "Technical SEO",
+      "priority": "MEDIUM",
+      "sortOrder": 71
+    },
+    {
+      "category": "Multilingual / hreflang SEO",
+      "name": "Language / region targeting plan",
+      "frequency": "AS_NEEDED",
+      "defaultOwnerLabel": "Technical SEO",
+      "priority": "MEDIUM",
+      "sortOrder": 72
+    },
+    {
+      "category": "Multilingual / hreflang SEO",
+      "name": "hreflang implementation (EN/AR)",
+      "frequency": "AS_NEEDED",
+      "defaultOwnerLabel": "Technical SEO",
+      "priority": "MEDIUM",
+      "sortOrder": 73
+    },
+    {
+      "category": "Multilingual / hreflang SEO",
+      "name": "Localized URL structure",
+      "frequency": "AS_NEEDED",
+      "defaultOwnerLabel": "Technical SEO",
+      "priority": "MEDIUM",
+      "sortOrder": 74
+    },
+    {
+      "category": "Multilingual / hreflang SEO",
+      "name": "Localized metadata",
+      "frequency": "AS_NEEDED",
+      "defaultOwnerLabel": "Technical SEO",
+      "priority": "MEDIUM",
+      "sortOrder": 75
+    },
+    {
+      "category": "Multilingual / hreflang SEO",
+      "name": "hreflang validation",
+      "frequency": "AS_NEEDED",
+      "defaultOwnerLabel": "Technical SEO",
+      "priority": "MEDIUM",
+      "sortOrder": 76
+    },
+    {
+      "category": "Website Migration / Redesign SEO",
+      "name": "Pre-migration crawl & benchmark",
+      "frequency": "AS_NEEDED",
+      "defaultOwnerLabel": "SEO Team Lead",
+      "priority": "HIGH",
+      "sortOrder": 77
+    },
+    {
+      "category": "Website Migration / Redesign SEO",
+      "name": "Old-to-new URL mapping",
+      "frequency": "AS_NEEDED",
+      "defaultOwnerLabel": "SEO Team Lead",
+      "priority": "HIGH",
+      "sortOrder": 78
+    },
+    {
+      "category": "Website Migration / Redesign SEO",
+      "name": "301 redirect plan",
+      "frequency": "AS_NEEDED",
+      "defaultOwnerLabel": "SEO Team Lead",
+      "priority": "HIGH",
+      "sortOrder": 79
+    },
+    {
+      "category": "Website Migration / Redesign SEO",
+      "name": "Staging site SEO review",
+      "frequency": "AS_NEEDED",
+      "defaultOwnerLabel": "SEO Team Lead",
+      "priority": "HIGH",
+      "sortOrder": 80
+    },
+    {
+      "category": "Website Migration / Redesign SEO",
+      "name": "Launch-day checks",
+      "frequency": "AS_NEEDED",
+      "defaultOwnerLabel": "SEO Team Lead",
+      "priority": "HIGH",
+      "sortOrder": 81
+    },
+    {
+      "category": "Website Migration / Redesign SEO",
+      "name": "Post-migration monitoring",
+      "frequency": "AS_NEEDED",
+      "defaultOwnerLabel": "SEO Team Lead",
+      "priority": "HIGH",
+      "sortOrder": 82
+    },
+    {
+      "category": "On-Page Optimization",
+      "name": "Title tag optimization",
+      "frequency": "ONGOING",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "HIGH",
+      "sortOrder": 83
+    },
+    {
+      "category": "On-Page Optimization",
+      "name": "Meta description optimization",
+      "frequency": "ONGOING",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "HIGH",
+      "sortOrder": 84
+    },
+    {
+      "category": "On-Page Optimization",
+      "name": "H1-H3 heading structure",
+      "frequency": "ONGOING",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "HIGH",
+      "sortOrder": 85
+    },
+    {
+      "category": "On-Page Optimization",
+      "name": "Keyword placement",
+      "frequency": "ONGOING",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "HIGH",
+      "sortOrder": 86
+    },
+    {
+      "category": "On-Page Optimization",
+      "name": "Image alt text",
+      "frequency": "ONGOING",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "HIGH",
+      "sortOrder": 87
+    },
+    {
+      "category": "On-Page Optimization",
+      "name": "Content optimization",
+      "frequency": "ONGOING",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "HIGH",
+      "sortOrder": 88
+    },
+    {
+      "category": "On-Page Optimization",
+      "name": "Implementation on site",
+      "frequency": "ONGOING",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "HIGH",
+      "sortOrder": 89
+    },
+    {
+      "category": "Service / Landing Page Optimization",
+      "name": "Page content optimization",
+      "frequency": "ONGOING",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "HIGH",
+      "sortOrder": 90
+    },
+    {
+      "category": "Service / Landing Page Optimization",
+      "name": "CTA optimization",
+      "frequency": "ONGOING",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "HIGH",
+      "sortOrder": 91
+    },
+    {
+      "category": "Service / Landing Page Optimization",
+      "name": "FAQ section addition",
+      "frequency": "ONGOING",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "HIGH",
+      "sortOrder": 92
+    },
+    {
+      "category": "Service / Landing Page Optimization",
+      "name": "Trust signals & E-E-A-T elements",
+      "frequency": "ONGOING",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "HIGH",
+      "sortOrder": 93
+    },
+    {
+      "category": "Service / Landing Page Optimization",
+      "name": "Implementation & QA",
+      "frequency": "ONGOING",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "HIGH",
+      "sortOrder": 94
+    },
+    {
+      "category": "Internal Linking",
+      "name": "Internal link audit",
+      "frequency": "MONTHLY",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "MEDIUM",
+      "sortOrder": 95
+    },
+    {
+      "category": "Internal Linking",
+      "name": "Anchor text plan",
+      "frequency": "MONTHLY",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "MEDIUM",
+      "sortOrder": 96
+    },
+    {
+      "category": "Internal Linking",
+      "name": "Hub-and-spoke linking",
+      "frequency": "MONTHLY",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "MEDIUM",
+      "sortOrder": 97
+    },
+    {
+      "category": "Internal Linking",
+      "name": "Orphan page linking",
+      "frequency": "MONTHLY",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "MEDIUM",
+      "sortOrder": 98
+    },
+    {
+      "category": "Internal Linking",
+      "name": "Implementation",
+      "frequency": "MONTHLY",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "MEDIUM",
+      "sortOrder": 99
+    },
+    {
+      "category": "Content Refresh",
+      "name": "Identify decaying / underperforming pages",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "Content Writer",
+      "priority": "MEDIUM",
+      "sortOrder": 100
+    },
+    {
+      "category": "Content Refresh",
+      "name": "Update content & statistics",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "Content Writer",
+      "priority": "MEDIUM",
+      "sortOrder": 101
+    },
+    {
+      "category": "Content Refresh",
+      "name": "Re-optimize for target keywords",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "Content Writer",
+      "priority": "MEDIUM",
+      "sortOrder": 102
+    },
+    {
+      "category": "Content Refresh",
+      "name": "Republish & request indexing",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "Content Writer",
+      "priority": "MEDIUM",
+      "sortOrder": 103
+    },
+    {
+      "category": "Content Strategy & Calendar",
+      "name": "Topic cluster planning",
+      "frequency": "MONTHLY",
+      "defaultOwnerLabel": "SEO Team Lead",
+      "priority": "HIGH",
+      "sortOrder": 104
+    },
+    {
+      "category": "Content Strategy & Calendar",
+      "name": "Pillar page identification",
+      "frequency": "MONTHLY",
+      "defaultOwnerLabel": "SEO Team Lead",
+      "priority": "HIGH",
+      "sortOrder": 105
+    },
+    {
+      "category": "Content Strategy & Calendar",
+      "name": "Monthly content calendar",
+      "frequency": "MONTHLY",
+      "defaultOwnerLabel": "SEO Team Lead",
+      "priority": "HIGH",
+      "sortOrder": 106
+    },
+    {
+      "category": "Content Strategy & Calendar",
+      "name": "Client approval",
+      "frequency": "MONTHLY",
+      "defaultOwnerLabel": "SEO Team Lead",
+      "priority": "HIGH",
+      "sortOrder": 107
+    },
+    {
+      "category": "Blog Task",
+      "name": "Blog topic research",
+      "frequency": "RECURRING",
+      "defaultOwnerLabel": "Content Writer",
+      "priority": "HIGH",
+      "sortOrder": 108
+    },
+    {
+      "category": "Blog Task",
+      "name": "Content framework / outline",
+      "frequency": "RECURRING",
+      "defaultOwnerLabel": "Content Writer",
+      "priority": "HIGH",
+      "sortOrder": 109
+    },
+    {
+      "category": "Blog Task",
+      "name": "Blog writing",
+      "frequency": "RECURRING",
+      "defaultOwnerLabel": "Content Writer",
+      "priority": "HIGH",
+      "sortOrder": 110
+    },
+    {
+      "category": "Blog Task",
+      "name": "Blog optimization",
+      "frequency": "RECURRING",
+      "defaultOwnerLabel": "Content Writer",
+      "priority": "HIGH",
+      "sortOrder": 111
+    },
+    {
+      "category": "Blog Task",
+      "name": "Blog design / images",
+      "frequency": "RECURRING",
+      "defaultOwnerLabel": "Content Writer",
+      "priority": "HIGH",
+      "sortOrder": 112
+    },
+    {
+      "category": "Blog Task",
+      "name": "Blog implementation",
+      "frequency": "RECURRING",
+      "defaultOwnerLabel": "Content Writer",
+      "priority": "HIGH",
+      "sortOrder": 113
+    },
+    {
+      "category": "Blog Task",
+      "name": "Indexing request",
+      "frequency": "RECURRING",
+      "defaultOwnerLabel": "Content Writer",
+      "priority": "HIGH",
+      "sortOrder": 114
+    },
+    {
+      "category": "Landing / Service Page Content",
+      "name": "Content brief",
+      "frequency": "AS_NEEDED",
+      "defaultOwnerLabel": "Content Writer",
+      "priority": "HIGH",
+      "sortOrder": 115
+    },
+    {
+      "category": "Landing / Service Page Content",
+      "name": "Copywriting",
+      "frequency": "AS_NEEDED",
+      "defaultOwnerLabel": "Content Writer",
+      "priority": "HIGH",
+      "sortOrder": 116
+    },
+    {
+      "category": "Landing / Service Page Content",
+      "name": "On-page SEO",
+      "frequency": "AS_NEEDED",
+      "defaultOwnerLabel": "Content Writer",
+      "priority": "HIGH",
+      "sortOrder": 117
+    },
+    {
+      "category": "Landing / Service Page Content",
+      "name": "Design handover",
+      "frequency": "AS_NEEDED",
+      "defaultOwnerLabel": "Content Writer",
+      "priority": "HIGH",
+      "sortOrder": 118
+    },
+    {
+      "category": "Landing / Service Page Content",
+      "name": "Publishing & QA",
+      "frequency": "AS_NEEDED",
+      "defaultOwnerLabel": "Content Writer",
+      "priority": "HIGH",
+      "sortOrder": 119
+    },
+    {
+      "category": "Pillar & Cluster Content",
+      "name": "Pillar page creation",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "Content Writer",
+      "priority": "MEDIUM",
+      "sortOrder": 120
+    },
+    {
+      "category": "Pillar & Cluster Content",
+      "name": "Supporting cluster articles",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "Content Writer",
+      "priority": "MEDIUM",
+      "sortOrder": 121
+    },
+    {
+      "category": "Pillar & Cluster Content",
+      "name": "Cluster interlinking",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "Content Writer",
+      "priority": "MEDIUM",
+      "sortOrder": 122
+    },
+    {
+      "category": "Link Building",
+      "name": "Link prospecting",
+      "frequency": "MONTHLY",
+      "defaultOwnerLabel": "Off-Page Executive",
+      "priority": "HIGH",
+      "sortOrder": 123
+    },
+    {
+      "category": "Link Building",
+      "name": "Outreach",
+      "frequency": "MONTHLY",
+      "defaultOwnerLabel": "Off-Page Executive",
+      "priority": "HIGH",
+      "sortOrder": 124
+    },
+    {
+      "category": "Link Building",
+      "name": "Guest posting",
+      "frequency": "MONTHLY",
+      "defaultOwnerLabel": "Off-Page Executive",
+      "priority": "HIGH",
+      "sortOrder": 125
+    },
+    {
+      "category": "Link Building",
+      "name": "Niche edits",
+      "frequency": "MONTHLY",
+      "defaultOwnerLabel": "Off-Page Executive",
+      "priority": "HIGH",
+      "sortOrder": 126
+    },
+    {
+      "category": "Link Building",
+      "name": "Unlinked brand mention outreach",
+      "frequency": "MONTHLY",
+      "defaultOwnerLabel": "Off-Page Executive",
+      "priority": "HIGH",
+      "sortOrder": 127
+    },
+    {
+      "category": "Link Building",
+      "name": "Backlink tracking sheet update",
+      "frequency": "MONTHLY",
+      "defaultOwnerLabel": "Off-Page Executive",
+      "priority": "HIGH",
+      "sortOrder": 128
+    },
+    {
+      "category": "Digital PR",
+      "name": "PR angle / story development",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "Off-Page Executive",
+      "priority": "MEDIUM",
+      "sortOrder": 129
+    },
+    {
+      "category": "Digital PR",
+      "name": "Press release writing",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "Off-Page Executive",
+      "priority": "MEDIUM",
+      "sortOrder": 130
+    },
+    {
+      "category": "Digital PR",
+      "name": "Media outreach",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "Off-Page Executive",
+      "priority": "MEDIUM",
+      "sortOrder": 131
+    },
+    {
+      "category": "Digital PR",
+      "name": "Coverage tracking",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "Off-Page Executive",
+      "priority": "MEDIUM",
+      "sortOrder": 132
+    },
+    {
+      "category": "Backlink Audit & Disavow",
+      "name": "Toxic link review",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "MEDIUM",
+      "sortOrder": 133
+    },
+    {
+      "category": "Backlink Audit & Disavow",
+      "name": "Disavow file preparation & submission",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "MEDIUM",
+      "sortOrder": 134
+    },
+    {
+      "category": "Backlink Audit & Disavow",
+      "name": "Competitor link monitoring",
+      "frequency": "QUARTERLY",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "MEDIUM",
+      "sortOrder": 135
+    },
+    {
+      "category": "Off-Page Submissions",
+      "name": "Business directory submissions",
+      "frequency": "MONTHLY",
+      "defaultOwnerLabel": "Off-Page Executive",
+      "priority": "LOW",
+      "sortOrder": 136
+    },
+    {
+      "category": "Off-Page Submissions",
+      "name": "Social profile creation",
+      "frequency": "MONTHLY",
+      "defaultOwnerLabel": "Off-Page Executive",
+      "priority": "LOW",
+      "sortOrder": 137
+    },
+    {
+      "category": "Off-Page Submissions",
+      "name": "Social bookmarking",
+      "frequency": "MONTHLY",
+      "defaultOwnerLabel": "Off-Page Executive",
+      "priority": "LOW",
+      "sortOrder": 138
+    },
+    {
+      "category": "Off-Page Submissions",
+      "name": "Q&A / forum participation",
+      "frequency": "MONTHLY",
+      "defaultOwnerLabel": "Off-Page Executive",
+      "priority": "LOW",
+      "sortOrder": 139
+    },
+    {
+      "category": "Google Business Profile Management",
+      "name": "GBP profile optimization",
+      "frequency": "WEEKLY",
+      "defaultOwnerLabel": "Local SEO Executive",
+      "priority": "HIGH",
+      "sortOrder": 140
+    },
+    {
+      "category": "Google Business Profile Management",
+      "name": "Category & services setup",
+      "frequency": "WEEKLY",
+      "defaultOwnerLabel": "Local SEO Executive",
+      "priority": "HIGH",
+      "sortOrder": 141
+    },
+    {
+      "category": "Google Business Profile Management",
+      "name": "Weekly GBP posts",
+      "frequency": "WEEKLY",
+      "defaultOwnerLabel": "Local SEO Executive",
+      "priority": "HIGH",
+      "sortOrder": 142
+    },
+    {
+      "category": "Google Business Profile Management",
+      "name": "Photo uploads",
+      "frequency": "WEEKLY",
+      "defaultOwnerLabel": "Local SEO Executive",
+      "priority": "HIGH",
+      "sortOrder": 143
+    },
+    {
+      "category": "Google Business Profile Management",
+      "name": "Q&A management",
+      "frequency": "WEEKLY",
+      "defaultOwnerLabel": "Local SEO Executive",
+      "priority": "HIGH",
+      "sortOrder": 144
+    },
+    {
+      "category": "Google Business Profile Management",
+      "name": "GBP insights review",
+      "frequency": "WEEKLY",
+      "defaultOwnerLabel": "Local SEO Executive",
+      "priority": "HIGH",
+      "sortOrder": 145
+    },
+    {
+      "category": "Local Citations & NAP",
+      "name": "NAP consistency audit",
+      "frequency": "MONTHLY",
+      "defaultOwnerLabel": "Local SEO Executive",
+      "priority": "MEDIUM",
+      "sortOrder": 146
+    },
+    {
+      "category": "Local Citations & NAP",
+      "name": "Local citation building",
+      "frequency": "MONTHLY",
+      "defaultOwnerLabel": "Local SEO Executive",
+      "priority": "MEDIUM",
+      "sortOrder": 147
+    },
+    {
+      "category": "Local Citations & NAP",
+      "name": "UAE / GCC directory listings",
+      "frequency": "MONTHLY",
+      "defaultOwnerLabel": "Local SEO Executive",
+      "priority": "MEDIUM",
+      "sortOrder": 148
+    },
+    {
+      "category": "Local Citations & NAP",
+      "name": "Citation cleanup",
+      "frequency": "MONTHLY",
+      "defaultOwnerLabel": "Local SEO Executive",
+      "priority": "MEDIUM",
+      "sortOrder": 149
+    },
+    {
+      "category": "Reviews & Reputation",
+      "name": "Review generation campaign",
+      "frequency": "WEEKLY",
+      "defaultOwnerLabel": "Local SEO Executive",
+      "priority": "MEDIUM",
+      "sortOrder": 150
+    },
+    {
+      "category": "Reviews & Reputation",
+      "name": "Review responses",
+      "frequency": "WEEKLY",
+      "defaultOwnerLabel": "Local SEO Executive",
+      "priority": "MEDIUM",
+      "sortOrder": 151
+    },
+    {
+      "category": "Reviews & Reputation",
+      "name": "Rating monitoring",
+      "frequency": "WEEKLY",
+      "defaultOwnerLabel": "Local SEO Executive",
+      "priority": "MEDIUM",
+      "sortOrder": 152
+    },
+    {
+      "category": "Location Pages",
+      "name": "City / area page creation",
+      "frequency": "AS_NEEDED",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "MEDIUM",
+      "sortOrder": 153
+    },
+    {
+      "category": "Location Pages",
+      "name": "Local schema",
+      "frequency": "AS_NEEDED",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "MEDIUM",
+      "sortOrder": 154
+    },
+    {
+      "category": "Location Pages",
+      "name": "Map embed & NAP",
+      "frequency": "AS_NEEDED",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "MEDIUM",
+      "sortOrder": 155
+    },
+    {
+      "category": "AI Search Optimization",
+      "name": "AI Overviews tracking",
+      "frequency": "MONTHLY",
+      "defaultOwnerLabel": "SEO Team Lead",
+      "priority": "MEDIUM",
+      "sortOrder": 156
+    },
+    {
+      "category": "AI Search Optimization",
+      "name": "ChatGPT / Perplexity / Gemini brand checks",
+      "frequency": "MONTHLY",
+      "defaultOwnerLabel": "SEO Team Lead",
+      "priority": "MEDIUM",
+      "sortOrder": 157
+    },
+    {
+      "category": "AI Search Optimization",
+      "name": "Answer-ready content formatting",
+      "frequency": "MONTHLY",
+      "defaultOwnerLabel": "SEO Team Lead",
+      "priority": "MEDIUM",
+      "sortOrder": 158
+    },
+    {
+      "category": "AI Search Optimization",
+      "name": "Entity & brand optimization",
+      "frequency": "MONTHLY",
+      "defaultOwnerLabel": "SEO Team Lead",
+      "priority": "MEDIUM",
+      "sortOrder": 159
+    },
+    {
+      "category": "AI Search Optimization",
+      "name": "llms.txt implementation",
+      "frequency": "MONTHLY",
+      "defaultOwnerLabel": "SEO Team Lead",
+      "priority": "MEDIUM",
+      "sortOrder": 160
+    },
+    {
+      "category": "AI Search Optimization",
+      "name": "AI visibility report",
+      "frequency": "MONTHLY",
+      "defaultOwnerLabel": "SEO Team Lead",
+      "priority": "MEDIUM",
+      "sortOrder": 161
+    },
+    {
+      "category": "E-commerce SEO",
+      "name": "Category page optimization",
+      "frequency": "ONGOING",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "HIGH",
+      "sortOrder": 162
+    },
+    {
+      "category": "E-commerce SEO",
+      "name": "Product page optimization",
+      "frequency": "ONGOING",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "HIGH",
+      "sortOrder": 163
+    },
+    {
+      "category": "E-commerce SEO",
+      "name": "Faceted navigation handling",
+      "frequency": "ONGOING",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "HIGH",
+      "sortOrder": 164
+    },
+    {
+      "category": "E-commerce SEO",
+      "name": "Product schema",
+      "frequency": "ONGOING",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "HIGH",
+      "sortOrder": 165
+    },
+    {
+      "category": "E-commerce SEO",
+      "name": "Out-of-stock page handling",
+      "frequency": "ONGOING",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "HIGH",
+      "sortOrder": 166
+    },
+    {
+      "category": "Video / YouTube SEO",
+      "name": "Video keyword research",
+      "frequency": "AS_NEEDED",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "LOW",
+      "sortOrder": 167
+    },
+    {
+      "category": "Video / YouTube SEO",
+      "name": "Title & description optimization",
+      "frequency": "AS_NEEDED",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "LOW",
+      "sortOrder": 168
+    },
+    {
+      "category": "Video / YouTube SEO",
+      "name": "Thumbnail optimization",
+      "frequency": "AS_NEEDED",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "LOW",
+      "sortOrder": 169
+    },
+    {
+      "category": "Video / YouTube SEO",
+      "name": "Video schema",
+      "frequency": "AS_NEEDED",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "LOW",
+      "sortOrder": 170
+    },
+    {
+      "category": "App Store Optimization",
+      "name": "Listing keyword research",
+      "frequency": "AS_NEEDED",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "LOW",
+      "sortOrder": 171
+    },
+    {
+      "category": "App Store Optimization",
+      "name": "Title & description optimization",
+      "frequency": "AS_NEEDED",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "LOW",
+      "sortOrder": 172
+    },
+    {
+      "category": "App Store Optimization",
+      "name": "Screenshot optimization",
+      "frequency": "AS_NEEDED",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "LOW",
+      "sortOrder": 173
+    },
+    {
+      "category": "App Store Optimization",
+      "name": "Ratings management",
+      "frequency": "AS_NEEDED",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "LOW",
+      "sortOrder": 174
+    },
+    {
+      "category": "Tracking & Analytics Setup",
+      "name": "GA4 configuration",
+      "frequency": "ONE_TIME",
+      "defaultOwnerLabel": "SEO Analyst",
+      "priority": "HIGH",
+      "sortOrder": 175
+    },
+    {
+      "category": "Tracking & Analytics Setup",
+      "name": "Conversion event setup",
+      "frequency": "ONE_TIME",
+      "defaultOwnerLabel": "SEO Analyst",
+      "priority": "HIGH",
+      "sortOrder": 176
+    },
+    {
+      "category": "Tracking & Analytics Setup",
+      "name": "GTM tag setup",
+      "frequency": "ONE_TIME",
+      "defaultOwnerLabel": "SEO Analyst",
+      "priority": "HIGH",
+      "sortOrder": 177
+    },
+    {
+      "category": "Tracking & Analytics Setup",
+      "name": "GSC verification",
+      "frequency": "ONE_TIME",
+      "defaultOwnerLabel": "SEO Analyst",
+      "priority": "HIGH",
+      "sortOrder": 178
+    },
+    {
+      "category": "Tracking & Analytics Setup",
+      "name": "Looker Studio dashboard",
+      "frequency": "ONE_TIME",
+      "defaultOwnerLabel": "SEO Analyst",
+      "priority": "HIGH",
+      "sortOrder": 179
+    },
+    {
+      "category": "Rank Tracking",
+      "name": "Keyword set-up in tracking tool",
+      "frequency": "WEEKLY",
+      "defaultOwnerLabel": "SEO Analyst",
+      "priority": "MEDIUM",
+      "sortOrder": 180
+    },
+    {
+      "category": "Rank Tracking",
+      "name": "Weekly position review",
+      "frequency": "WEEKLY",
+      "defaultOwnerLabel": "SEO Analyst",
+      "priority": "MEDIUM",
+      "sortOrder": 181
+    },
+    {
+      "category": "Rank Tracking",
+      "name": "SERP feature tracking",
+      "frequency": "WEEKLY",
+      "defaultOwnerLabel": "SEO Analyst",
+      "priority": "MEDIUM",
+      "sortOrder": 182
+    },
+    {
+      "category": "SEO Monitoring & Maintenance",
+      "name": "GSC alerts review",
+      "frequency": "ONGOING",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "MEDIUM",
+      "sortOrder": 183
+    },
+    {
+      "category": "SEO Monitoring & Maintenance",
+      "name": "Algorithm update impact check",
+      "frequency": "ONGOING",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "MEDIUM",
+      "sortOrder": 184
+    },
+    {
+      "category": "SEO Monitoring & Maintenance",
+      "name": "Uptime monitoring",
+      "frequency": "ONGOING",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "MEDIUM",
+      "sortOrder": 185
+    },
+    {
+      "category": "SEO Monitoring & Maintenance",
+      "name": "Security / malware checks",
+      "frequency": "ONGOING",
+      "defaultOwnerLabel": "SEO Executive",
+      "priority": "MEDIUM",
+      "sortOrder": 186
+    },
+    {
+      "category": "Monthly SEO Reporting",
+      "name": "Data collection",
+      "frequency": "MONTHLY",
+      "defaultOwnerLabel": "SEO Analyst",
+      "priority": "HIGH",
+      "sortOrder": 187
+    },
+    {
+      "category": "Monthly SEO Reporting",
+      "name": "Insights & analysis",
+      "frequency": "MONTHLY",
+      "defaultOwnerLabel": "SEO Analyst",
+      "priority": "HIGH",
+      "sortOrder": 188
+    },
+    {
+      "category": "Monthly SEO Reporting",
+      "name": "Report preparation",
+      "frequency": "MONTHLY",
+      "defaultOwnerLabel": "SEO Analyst",
+      "priority": "HIGH",
+      "sortOrder": 189
+    },
+    {
+      "category": "Monthly SEO Reporting",
+      "name": "Client report delivery",
+      "frequency": "MONTHLY",
+      "defaultOwnerLabel": "SEO Analyst",
+      "priority": "HIGH",
+      "sortOrder": 190
+    },
+    {
+      "category": "Client Communication & Meetings",
+      "name": "Monthly review call",
+      "frequency": "MONTHLY",
+      "defaultOwnerLabel": "SEO Team Lead",
+      "priority": "HIGH",
+      "sortOrder": 191
+    },
+    {
+      "category": "Client Communication & Meetings",
+      "name": "Minutes of meeting (MoM)",
+      "frequency": "MONTHLY",
+      "defaultOwnerLabel": "SEO Team Lead",
+      "priority": "HIGH",
+      "sortOrder": 192
+    },
+    {
+      "category": "Client Communication & Meetings",
+      "name": "Client approvals",
+      "frequency": "MONTHLY",
+      "defaultOwnerLabel": "SEO Team Lead",
+      "priority": "HIGH",
+      "sortOrder": 193
+    },
+    {
+      "category": "Client Communication & Meetings",
+      "name": "Action item follow-up",
+      "frequency": "MONTHLY",
+      "defaultOwnerLabel": "SEO Team Lead",
+      "priority": "HIGH",
+      "sortOrder": 194
+    }
+  ]
+}

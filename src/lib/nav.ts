@@ -20,6 +20,8 @@ export type NavItem = {
   href: string;
   /** Optional group heading; the sidebar renders it above the first item of each new section. */
   section?: string;
+  /** Optional count shown as a red badge beside the label (e.g. open urgent tasks). */
+  badge?: number;
 };
 
 /** Entries for the header's "+ New" menu — only creation flows this user may actually use, so the
@@ -38,7 +40,10 @@ export function getQuickCreateItems(user: CurrentUser): NavItem[] {
 
 /** The Studio Intake Queue lands in a later sprint per the PRD's build sequence (Section 13);
  * Dashboards, Reports, and Search arrived in Sprint 3. */
-export function getNavItems(user: CurrentUser, opts: { isDependencyTracker?: boolean; hasSprints?: boolean; hasBugs?: boolean } = {}): NavItem[] {
+export function getNavItems(
+  user: CurrentUser,
+  opts: { isDependencyTracker?: boolean; hasSprints?: boolean; hasBugs?: boolean; urgentCount?: number } = {},
+): NavItem[] {
   // A view-only Dependency Tracker coordinator (cluster-less ACS, e.g. Vidhukrishna) has no
   // delivery involvement — Projects, My Tasks and Clients would all be empty for them. Their
   // only surface is the Dependency Tracker, so give them just that rather than dead-end tabs.
@@ -57,6 +62,12 @@ export function getNavItems(user: CurrentUser, opts: { isDependencyTracker?: boo
   // that would just bounce them.
   if (canViewDashboard(user) || isLead(user)) {
     items.push({ label: "Dashboard", href: "/" });
+  }
+
+  // Urgent: shown near the top, with a live count, whenever this person has open urgent tasks in scope
+  // (see lib/urgent-tasks.ts) — the same "appears when relevant" pattern as Sprints and Bugs.
+  if (opts.urgentCount && opts.urgentCount > 0) {
+    items.push({ label: "Urgent", href: "/urgent", badge: opts.urgentCount });
   }
 
   // Dependency Tracker (PRD 8.13): shown to any non-coordinator who also holds a designation.
@@ -103,6 +114,7 @@ export function getNavItems(user: CurrentUser, opts: { isDependencyTracker?: boo
 
   if (isAdmin(user)) {
     items.push({ label: "Users & Roles", href: "/admin/users", section: "Admin" });
+    items.push({ label: "Permission Sets", href: "/admin/permission-sets", section: "Admin" });
     items.push({ label: "Industries", href: "/admin/industries", section: "Admin" });
     items.push({ label: "Content Types", href: "/admin/content-types", section: "Admin" });
     items.push({ label: "Bug Tracking", href: "/admin/bug-tracking", section: "Admin" });

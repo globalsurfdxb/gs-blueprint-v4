@@ -88,18 +88,21 @@ export type DashboardData = {
 
 const ACTIVE_PROJECT_STATUSES = ["PLANNING", "ACTIVE", "PAUSED"] as const;
 
-export async function getDashboardData(user: CurrentUser): Promise<DashboardData> {
+/**
+ * The viewer's dashboard scope — which tasks and projects the oversight dashboard covers. Shared with
+ * other oversight surfaces (e.g. the Urgent list) so their counts can never drift from the dashboard's.
+ */
+function getDashboardScope(user: CurrentUser) {
   const admin = isAdmin(user);
   const chRole = user.roles.find((r) => r.role === "CLUSTER_HEAD") ?? null;
   // The viewer's cluster-scoping role for the dashboard: a Cluster Head (which keeps its pod
-  // restriction below), otherwise — for someone an Admin granted access via User.dashboardAccess,
-  // e.g. an Account Manager — any role of theirs that carries a cluster. One role per user, so this
-  // is unambiguous; a pod restriction only ever applies to a Cluster Head.
+  // restriction below), otherwise — for someone granted Dashboard access via an Access Role (the
+  // "View Dashboard" permission) or the legacy flag, e.g. an Account Manager — any role of theirs
+  // that carries a cluster. One role per user, so this is unambiguous; a pod restriction only ever
+  // applies to a Cluster Head.
   const scopeRole = chRole ?? user.roles.find((r) => r.clusterId) ?? null;
   const restriction =
     chRole && chRole.restrictedPodIds.length > 0 ? chRole.restrictedPodIds : null;
-
-  const now = new Date();
 
   // ---- Scope filters ----------------------------------------------------------------
   // Tasks are scoped by their Task Group's cluster/pod snapshot; projects by home cluster
@@ -138,6 +141,19 @@ export async function getDashboardData(user: CurrentUser): Promise<DashboardData
         ? { taskGroups: { some: { podId: { in: restriction } } } }
         : { clusterId: scopeClusterId }),
   };
+
+  return { admin, scopeRole, restriction, scopeClusterId, taskScope, projectScope };
+}
+
+/** The tasks the viewer's oversight dashboard covers (archived projects excluded). Subtasks included —
+ * callers add `parentTaskId: null` where they count deliverables only. */
+export function getDashboardTaskScope(user: CurrentUser): Prisma.TaskWhereInput {
+  return getDashboardScope(user).taskScope;
+}
+
+export async function getDashboardData(user: CurrentUser): Promise<DashboardData> {
+  const { admin, scopeRole, restriction, scopeClusterId, taskScope, projectScope } = getDashboardScope(user);
+  const now = new Date();
 
   // ---- Task-level widgets (overdue / revisions / bottleneck) -------------------------
   // Top-level tasks only — subtasks are personal single-owner items (PRD 8.2), so counting

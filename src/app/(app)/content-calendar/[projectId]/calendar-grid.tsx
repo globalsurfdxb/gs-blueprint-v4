@@ -10,6 +10,8 @@ export type CalendarEntry = {
   /** Raised as an urgent task: drawn as a solid red chip with a bolt and "Urgent · <team>". */
   urgent?: boolean;
   team?: string | null;
+  /** How the post is produced (e.g. "Content + Design"); shown in the hover tooltip. */
+  workflow?: string | null;
 };
 
 // Monday-start week, matching the reference layout. Short single-letter forms are used on
@@ -75,7 +77,13 @@ export function CalendarGrid({
                       <Link
                         key={e.id}
                         href={`/projects/${e.projectId}/tasks/${e.id}`}
-                        title={e.urgent ? `Urgent${e.team ? ` · ${e.team}` : ""}: ${e.title}` : e.title}
+                        title={
+                          e.urgent
+                            ? `Urgent${e.team ? ` · ${e.team}` : ""}: ${e.title}`
+                            : e.workflow
+                              ? `${e.workflow}: ${e.title}`
+                              : e.title
+                        }
                         className={
                           e.urgent
                             ? "flex items-center gap-1 truncate rounded bg-gs-red px-1 py-0.5 text-[10px] font-semibold text-white shadow-sm hover:bg-gs-red/90 sm:px-1.5 sm:text-xs"

@@ -15,6 +15,7 @@ import { notifyUsers } from "@/lib/notifications";
 import { subtractWorkingDays } from "@/lib/format";
 import type { Task, TaskGroup, Pod } from "@/generated/prisma/client";
 import { runAction } from "@/lib/run-action";
+import { workflowOf } from "@/lib/calendar-workflow";
 
 const handoffSchema = z.object({
   destinationGroupId: z.string().min(1, "Select a destination Task Group."),
@@ -74,6 +75,8 @@ async function createHandoffTask({
       publishDate: sourceTask.publishDate,
       contentTypeId: sourceTask.contentTypeId,
       monthlyBriefId: sourceTask.monthlyBriefId,
+      // A calendar entry's Design stage keeps the entry's workflow (Content → Design).
+      calendarWorkflow: sourceTask.calendarWorkflow,
       predecessorTaskId: sourceTask.id,
       createdById: actingUserId,
       // Unassigned — the receiving Lead assigns it to a member of their own group.
@@ -244,6 +247,11 @@ export async function approveCalendarHandoffToDesign(taskId: string, _formData: 
   if (task.group?.pod?.name === DESIGN_POD_NAME) {
     throw new Error("This task is already in Design — use Approve Final Delivery instead.");
   }
+  // Only the Content → Design chain hands off on approval. A "Content + Design" post already has its Design task
+  // running alongside, so its Content half is approved on its own (approveCalendarFinalDelivery).
+  if (workflowOf(task) !== "CONTENT_THEN_DESIGN") {
+    throw new Error("Design is already working on this post alongside Content — use Approve Content instead.");
+  }
   if (!(await canApproveCalendarHandoff(user, task.projectId))) {
     throw new Error("Only this project's Social Media Lead (or Admin) can approve the handoff to Design.");
   }
@@ -300,7 +308,7 @@ export async function requestCalendarRevision(taskId: string, formData: FormData
       throw new Error("Only this project's Social Media Lead (or Admin) can send a calendar post back for revision.");
     }
     const isDesign = task.group?.pod?.name === DESIGN_POD_NAME;
-    if (isDesign && task.calendarApprovedAt) throw new Error("This post already received final approval.");
+    if (task.calendarApprovedAt) throw new Error("This post already received final approval.");
     if (!isDesign && (await prisma.task.findFirst({ where: { predecessorTaskId: taskId } }))) {
       throw new Error("This post has already been sent to Design.");
     }
@@ -349,7 +357,11 @@ export async function approveCalendarFinalDelivery(taskId: string, _formData: Fo
   if (task.publishDate === null || task.contentTypeId === null) {
     throw new Error("This task didn't originate from the Content Calendar.");
   }
-  if (task.group?.pod?.name !== DESIGN_POD_NAME) {
+  // Final approval is for Design-stage work (Content → Design's last link, Design only, or the Design half of a
+  // "Content + Design" post) — and for the Content half of a "Content + Design" post, which has no Design handoff.
+  const isDesign = task.group?.pod?.name === DESIGN_POD_NAME;
+  const isPairedContent = !isDesign && workflowOf(task) === "CONTENT_AND_DESIGN";
+  if (!task.group || (!isDesign && !isPairedContent)) {
     throw new Error("Final approval applies only to the Design-stage task in this chain.");
   }
   if (task.calendarApprovedAt) {
@@ -364,11 +376,25 @@ export async function approveCalendarFinalDelivery(taskId: string, _formData: Fo
     data: { calendarApprovedAt: new Date(), calendarApprovedById: user.id },
   });
 
+  // A "Content + Design" post is closed out only once both halves are approved.
+  const twin =
+    workflowOf(task) === "CONTENT_AND_DESIGN"
+      ? await prisma.task.findFirst({
+          where: task.pairedContentTaskId ? { id: task.pairedContentTaskId } : { pairedContentTaskId: task.id },
+          select: { calendarApprovedAt: true, group: { select: { pod: { select: { name: true } } } } },
+        })
+      : null;
+  const stage = isDesign ? "Design" : "Content";
+  const message =
+    twin && !twin.calendarApprovedAt
+      ? `${stage} for "${task.name}" was approved by ${user.name} — the entry closes once ${twin.group?.pod?.name ?? "the other half"} is approved too.`
+      : `"${task.name}" received final approval from ${user.name} — the Content Calendar entry is closed out.`;
+
   await notifyUsers(
     [task.group.leadUserId, task.createdById].filter((id) => id !== user.id),
     {
       type: "COMPLETED",
-      message: `"${task.name}" received final approval from ${user.name} — the Content Calendar entry is closed out.`,
+      message,
       relatedTaskId: task.id,
       relatedProjectId: task.projectId,
     },

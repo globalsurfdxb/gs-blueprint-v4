@@ -2,6 +2,15 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import type { CurrentUser } from "@/lib/auth";
 import type { Project, Task, RoleName } from "@/generated/prisma/client";
+import { PERMISSION, type PermissionKey } from "@/lib/access/catalog";
+
+/** Does this user hold a flat, account-level permission granted via an assigned Access Role
+ * (admin-managed permission sets)? Always additive — an Access Role only ever WIDENS access, so
+ * every check below reads `<existing base-role logic> || hasPermission(user, …)`. Scoped and
+ * relational authority is never expressed this way; it stays in the role/cluster logic. */
+export function hasPermission(user: CurrentUser, permission: PermissionKey) {
+  return user.grantedPermissions?.includes(permission) ?? false;
+}
 
 // All permission checks funnel through this module so the role/cluster-scoping
 // rules in PRD Section 5, plus the Task Group discipline-scoping rules, are enforced
@@ -75,19 +84,28 @@ export function isDependencyCoordinator(user: CurrentUser) {
 }
 
 /** Dashboards are an oversight surface (PRD 8.8): Admin sees agency-wide, each Cluster Head
- * sees the same widgets scoped to their own cluster. Any other user can be granted it per-user by
- * an Admin (User.dashboardAccess) — then they see it scoped to their own cluster (see dashboard.ts). */
+ * sees the same widgets scoped to their own cluster. Any other user can be granted it with the
+ * "View Dashboard" permission on an assigned Access Role — then they see it scoped to their own cluster
+ * (see dashboard.ts). The retired User.dashboardAccess flag is no longer read: its holders were moved onto
+ * the "Dashboard Viewers" role (migration 20261213120000), where the grant can be seen and revoked. */
 export function canViewDashboard(user: CurrentUser) {
-  return isAdmin(user) || isAnyClusterHead(user) || user.dashboardAccess;
+  return isAdmin(user) || isAnyClusterHead(user) || hasPermission(user, PERMISSION.VIEW_DASHBOARD);
 }
 
 /** Reports (PRD 8.9) are for the roles that monitor delivery and margin across projects:
  * Admin (agency-wide), a Cluster Head (their cluster), and Account/Client Services (their
- * cluster's clients). Any other user can be granted it per-user by an Admin (User.reportsAccess)
- * — then the reports are scoped to their own cluster (see getReportScope in reports.ts). Every
- * report scopes its own rows to the viewer beyond this gate. */
+ * cluster's clients). Any other user can be granted it with the "View Reports" permission on an
+ * assigned Access Role — then the reports are scoped to their own cluster (see getReportScope in
+ * reports.ts). Every report scopes its own rows to the viewer beyond this gate. The retired
+ * User.reportsAccess flag is no longer read: its holders were moved onto the "Report Viewers" role
+ * (migration 20261213120000). */
 export function canViewReports(user: CurrentUser) {
-  return isAdmin(user) || isAnyClusterHead(user) || isAnyAccountClientServices(user) || user.reportsAccess;
+  return (
+    isAdmin(user) ||
+    isAnyClusterHead(user) ||
+    isAnyAccountClientServices(user) ||
+    hasPermission(user, PERMISSION.VIEW_REPORTS)
+  );
 }
 
 /**
@@ -182,7 +200,7 @@ export function canManageClients(user: CurrentUser) {
   // Admin only. Account/Client Services (the Account Managers, e.g. Harsha) no longer have the
   // Clients module — it was removed from their access on request; they reach a client's work
   // through its projects instead.
-  return isAdmin(user);
+  return isAdmin(user) || hasPermission(user, PERMISSION.MANAGE_CLIENTS);
 }
 
 const DELIVERY_CLUSTER_NAME = "Project Delivery & Client Services";
@@ -235,7 +253,7 @@ export function isDeliveryClusterHeadOnly(user: CurrentUser) {
 /** Creating a brand-new client: Admin or Accountant (intake) only — Account/Client
  * Services and Cluster Head can still view/edit existing ones, but never originate one. */
 export function canCreateClient(user: CurrentUser) {
-  return isAdmin(user) || isAccountant(user);
+  return isAdmin(user) || isAccountant(user) || hasPermission(user, PERMISSION.CREATE_CLIENTS);
 }
 
 // ---------- Projects ----------
@@ -243,7 +261,7 @@ export function canCreateClient(user: CurrentUser) {
 /** Creating a brand-new project: Admin or Accountant (intake) only — Cluster Head and
  * Account/Client Services cannot. */
 export function canCreateProject(user: CurrentUser) {
-  return isAdmin(user) || isAccountant(user);
+  return isAdmin(user) || isAccountant(user) || hasPermission(user, PERMISSION.CREATE_PROJECTS);
 }
 
 /**
@@ -774,7 +792,11 @@ export function canRecordBugVerdict(
   }
   if (task.taskType !== "BUG") return false;
   if (group === null || group.bugTrackingEnabled !== true) return false;
-  if (!user.isQa) return false;
+  // The QA-tester power — granted via the "QA — Close / Reopen Bugs" permission on an assigned
+  // Access Role (the retired User.isQa flag is no longer read; its holders were moved onto "QA Testers"
+  // by migration 20261213120000). Still scoped to the person's own team by the membership check below,
+  // so it only ever applies to bugs in a group they belong to.
+  if (!hasPermission(user, PERMISSION.QA_CLOSE_BUGS)) return false;
   return canSelfCreateInGroup(user, { clusterId: group.clusterId ?? null, podId: group.podId ?? null });
 }
 
@@ -919,7 +941,7 @@ export function canManageContentBody(user: CurrentUser) {
 /** Sprint Workflow is enabled per-discipline (pod) by an Admin only (PRD 8.14) — same
  * Admin-only settings pattern as Bug Tracking / Content Body. */
 export function canManageSprintWorkflow(user: CurrentUser) {
-  return isAdmin(user);
+  return isAdmin(user) || hasPermission(user, PERMISSION.MANAGE_SPRINT_WORKFLOW);
 }
 
 /**

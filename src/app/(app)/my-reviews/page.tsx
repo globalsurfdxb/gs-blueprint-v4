@@ -15,7 +15,13 @@ import { ProjectCardHeader } from "@/components/project-card-header";
 import { KanbanBoard, TaskViews, type ViewTask } from "@/components/task-views";
 import { TaskDrawerProvider } from "@/components/task-drawer";
 import { BulkStatusProvider, RowSelect, SelectAll } from "./bulk-status";
-import { CalendarApproveAllButton, CalendarApproveButton, CalendarRevisionButton } from "./calendar-approve";
+import { CalendarApproveAllButton, CalendarApproveButton, CalendarRevisionButton, type CalendarStage } from "./calendar-approve";
+import { WORKFLOW_LABEL, workflowOf } from "@/lib/calendar-workflow";
+
+/** One calendar post = one key: a "Content + Design" post's two tasks share their Content task's id. */
+function calendarPostKey(t: { id: string; pairedContentTaskId: string | null }) {
+  return t.pairedContentTaskId ?? t.id;
+}
 
 // The lens the page is shown through. "action" is the original queue (submitted for review, or
 // unassigned); the rest are the filtered lists the Lead dashboard's cards open (QA F-02), plus a
@@ -216,7 +222,7 @@ export default async function MyReviewsPage({
   });
   const calendarProjectIds = socialMediaGroups.map((g) => g.projectId);
 
-  let calendarPending: ((typeof tasks)[number] & { calendarStage: "content" | "design" })[] = [];
+  let calendarPending: ((typeof tasks)[number] & { calendarStage: CalendarStage })[] = [];
   // Approval checkpoints belong to the action queue only, not the filtered lists.
   if (view === "action" && !user.restrictToOwnTasks && calendarProjectIds.length > 0) {
     const contentCandidates = await prisma.task.findMany({
@@ -226,6 +232,7 @@ export default async function MyReviewsPage({
         publishDate: { not: null },
         contentTypeId: { not: null },
         isUrgent: false, // urgent tasks don't go through the Content → Design approval chain
+        calendarApprovedAt: null, // the Content half of a "Content + Design" post, once approved, is done
         group: { pod: { name: CONTENT_POD_NAME } },
       },
       include: taskInclude,
@@ -237,9 +244,14 @@ export default async function MyReviewsPage({
         ? await prisma.task.findMany({ where: { predecessorTaskId: { in: contentIds } }, select: { predecessorTaskId: true } })
         : [];
     const hasSuccessor = new Set(successors.map((s) => s.predecessorTaskId));
+    // Content → Design: waiting until it's been sent to Design. Content + Design: the Content half is approved on its
+    // own (its Design half is already running and shows below as a Design task).
     const contentPending = contentCandidates
-      .filter((t) => !hasSuccessor.has(t.id))
-      .map((t) => ({ ...t, calendarStage: "content" as const }));
+      .filter((t) => workflowOf(t) !== "CONTENT_THEN_DESIGN" || !hasSuccessor.has(t.id))
+      .map((t) => ({
+        ...t,
+        calendarStage: (workflowOf(t) === "CONTENT_AND_DESIGN" ? "content-final" : "content") as CalendarStage,
+      }));
 
     const designPending = (
       await prisma.task.findMany({
@@ -255,7 +267,7 @@ export default async function MyReviewsPage({
         include: taskInclude,
         orderBy: { dueDate: "asc" },
       })
-    ).map((t) => ({ ...t, calendarStage: "design" as const }));
+    ).map((t) => ({ ...t, calendarStage: "design" as CalendarStage }));
 
     calendarPending = [...contentPending, ...designPending];
   }
@@ -268,6 +280,20 @@ export default async function MyReviewsPage({
         t.name.toLowerCase().includes(needle) ||
         t.project.name.toLowerCase().includes(needle) ||
         (t.assignedTo?.name ?? "").toLowerCase().includes(needle)),
+  );
+
+  // A "Content + Design" post has two rows (one per half). Keep them together, Content first, ordered by the post's
+  // earliest Due Date, so one post never reads as two.
+  const firstDue = new Map<string, number>();
+  for (const t of calendarPending) {
+    const key = calendarPostKey(t);
+    firstDue.set(key, Math.min(firstDue.get(key) ?? Infinity, t.dueDate?.getTime() ?? Infinity));
+  }
+  calendarPending.sort(
+    (a, b) =>
+      firstDue.get(calendarPostKey(a))! - firstDue.get(calendarPostKey(b))! ||
+      calendarPostKey(a).localeCompare(calendarPostKey(b)) ||
+      Number(a.calendarStage === "design") - Number(b.calendarStage === "design"),
   );
 
   const calendarGroups = new Map<string, { project: (typeof tasks)[number]["project"]; tasks: typeof calendarPending }>();
@@ -530,13 +556,13 @@ Work submitted for your review, or still unassigned, across every project you le
               </h2>
               <p className="mt-0.5 text-sm text-gs-gray">
                 Finished posts waiting for your sign-off: approve Content work to send it to Design, and give Design work its
-                final approval.
+                final approval. For Content + Design posts, approve each half — the post is done once both are.
               </p>
             </div>
           </div>
           {Array.from(calendarGroups.values()).map(({ project, tasks: projectTasks }) => (
             <section key={project.id} className="overflow-hidden rounded-2xl border border-gs-gray/10 bg-white shadow-sm">
-              <ProjectCardHeader projectId={project.id} name={project.name} client={project.client.name} count={projectTasks.length} unit="post">
+              <ProjectCardHeader projectId={project.id} name={project.name} client={project.client.name} count={new Set(projectTasks.map(calendarPostKey)).size} unit="post">
                 <CalendarApproveAllButton items={projectTasks.map((t) => ({ taskId: t.id, stage: t.calendarStage }))} />
               </ProjectCardHeader>
               <div className="overflow-x-auto">
@@ -559,14 +585,23 @@ Work submitted for your review, or still unassigned, across every project you le
                           <Link href={`/projects/${t.projectId}/tasks/${t.id}`} className="font-medium hover:text-gs-red hover:underline">
                             {t.name}
                           </Link>
+                          {workflowOf(t) === "CONTENT_AND_DESIGN" && (
+                            <span className="block text-xs text-gs-gray">
+                              {WORKFLOW_LABEL.CONTENT_AND_DESIGN} · {t.calendarStage === "design" ? "Design" : "Content"} half
+                            </span>
+                          )}
                         </td>
                         <td className="whitespace-nowrap px-4 py-3">
                           <span
                             className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                              t.calendarStage === "content" ? "bg-sky-50 text-sky-700" : "bg-violet-50 text-violet-700"
+                              t.calendarStage === "design" ? "bg-violet-50 text-violet-700" : "bg-sky-50 text-sky-700"
                             }`}
                           >
-                            {t.calendarStage === "content" ? "Content done → Design" : "Design done → Final"}
+                            {t.calendarStage === "content"
+                              ? "Content done → Design"
+                              : t.calendarStage === "content-final"
+                                ? "Content done → Final"
+                                : "Design done → Final"}
                           </span>
                         </td>
                         <td className="whitespace-nowrap px-4 py-3">
