@@ -85,6 +85,9 @@ enum NotificationType {
   // over, the project's own team Lead, whoever requested it from outside the team) and the project's Dependency
   // Tracker. Always counts as the recipient's own notification, never a "team update".
   DEPENDENCY_COMPLETED
+  // Someone @mentioned the recipient in a task comment. Addressed to them personally, so it is always their own
+  // notification, never a "team update".
+  MENTIONED
 }
 
 enum StudioTicketStatus {

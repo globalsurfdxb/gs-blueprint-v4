@@ -3,7 +3,12 @@
 import { useState } from "react";
 import { formatLocalDate, formatLocalTime } from "@/lib/timezone";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { LinkifiedText } from "@/components/linkified-text";
+import { CommentText } from "@/components/comment-text";
+import { MentionTextarea } from "@/components/mention-textarea";
+import type { ActionFailure } from "@/lib/action-result";
+import type { MentionCandidate } from "@/lib/mention-format";
+
+type LoadCandidates = () => Promise<MentionCandidate[] | ActionFailure>;
 
 type CommentItem = {
   id: string;
@@ -22,16 +27,20 @@ function localStamp(createdAt: Date, location: string) {
 
 function CommentRow({
   comment,
+  viewerId,
   viewerLocation,
   canEdit,
   canDelete,
+  loadCandidates,
   editAction,
   deleteAction,
 }: {
   comment: CommentItem;
+  viewerId: string;
   viewerLocation: string;
   canEdit: boolean;
   canDelete: boolean;
+  loadCandidates: LoadCandidates;
   editAction: (commentId: string, formData: FormData) => void;
   deleteAction: (commentId: string, formData: FormData) => void;
 }) {
@@ -46,7 +55,7 @@ function CommentRow({
           {comment.isEdited && " · edited"}
         </span>
       </div>
-      <LinkifiedText text={comment.text} className="mt-1" />
+      <CommentText text={comment.text} viewerId={viewerId} className="mt-1" />
       <div className="mt-2 flex gap-3 text-xs">
         {canEdit && !editing && (
           <button type="button" onClick={() => setEditing(true)} className="text-gs-gray hover:text-gs-black">
@@ -69,9 +78,10 @@ function CommentRow({
           onSuccess={() => setEditing(false)}
           className="mt-2 flex flex-col gap-2"
         >
-          <textarea
+          <MentionTextarea
             name="text"
             defaultValue={comment.text}
+            loadCandidates={loadCandidates}
             required
             rows={2}
             className="field field-sm"
@@ -102,6 +112,7 @@ export function CommentsSection({
   currentUserId,
   viewerLocation,
   canDelete,
+  loadMentionCandidates,
   addAction,
   editAction,
   deleteAction,
@@ -110,6 +121,8 @@ export function CommentsSection({
   currentUserId: string;
   viewerLocation: string;
   canDelete: boolean;
+  /** Who can be @mentioned on this task (getMentionCandidates, bound to it). */
+  loadMentionCandidates: LoadCandidates;
   addAction: (formData: FormData) => void;
   editAction: (commentId: string, formData: FormData) => void;
   deleteAction: (commentId: string, formData: FormData) => void;
@@ -127,9 +140,11 @@ export function CommentsSection({
           <CommentRow
             key={c.id}
             comment={c}
+            viewerId={currentUserId}
             viewerLocation={viewerLocation}
             canEdit={c.author.id === currentUserId}
             canDelete={canDelete}
+            loadCandidates={loadMentionCandidates}
             editAction={editAction}
             deleteAction={deleteAction}
           />
@@ -143,11 +158,12 @@ export function CommentsSection({
         onSuccess={() => setAddKey((k) => k + 1)}
         className="mt-4 flex flex-col gap-2 rounded-md border border-gs-gray/15 bg-white p-4"
       >
-        <textarea
+        <MentionTextarea
           name="text"
+          loadCandidates={loadMentionCandidates}
           required
           rows={3}
-          placeholder="Add a comment..."
+          placeholder="Add a comment… Type @ to tag someone."
           className="field"
         />
         <SubmitButton

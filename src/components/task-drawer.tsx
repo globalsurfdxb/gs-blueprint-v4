@@ -10,7 +10,9 @@ import { changeTaskStatusByDrag } from "@/lib/actions/task-status";
 import { reassignTask } from "@/lib/actions/tasks";
 import { setTaskSprint } from "@/lib/actions/sprints";
 import { setTaskPriority, setTaskSeverity } from "@/lib/actions/task-attributes";
-import { addComment } from "@/lib/actions/comments";
+import { addComment, getMentionCandidates } from "@/lib/actions/comments";
+import { CommentText } from "@/components/comment-text";
+import { MentionTextarea } from "@/components/mention-textarea";
 import { startTimer, stopTimer } from "@/lib/actions/time-tracking";
 import { LiveElapsed } from "@/components/live-elapsed";
 import { formatDuration } from "@/lib/format";
@@ -73,7 +75,9 @@ export function TaskDrawerProvider({ children }: { children: React.ReactNode }) 
   const [data, setData] = useState<TaskDrawerData | null>(null);
   const [loading, setLoading] = useState(false);
   const [pending, startTransition] = useTransition();
+  // The comment being written, with its @mentions in stored form; bumping commentBox remounts (clears) the box.
   const [commentText, setCommentText] = useState("");
+  const [commentBox, setCommentBox] = useState(0);
   const [tab, setTab] = useState<"overview" | "comments" | "subtasks" | "links">("overview");
   const [closing, setClosing] = useState(false); // slide-out in progress
   const closeTimer = useRef<number | null>(null);
@@ -254,7 +258,13 @@ export function TaskDrawerProvider({ children }: { children: React.ReactNode }) 
     const text = commentText.trim();
     if (!text || !taskId || !data) return;
     const projectId = data.projectId;
-    runEdit(() => addComment(projectId, taskId, fd({ text })), () => setCommentText(""));
+    runEdit(
+      () => addComment(projectId, taskId, fd({ text })),
+      () => {
+        setCommentText("");
+        setCommentBox((k) => k + 1);
+      },
+    );
   }
 
   return (
@@ -659,16 +669,18 @@ export function TaskDrawerProvider({ children }: { children: React.ReactNode }) 
                             <p className="text-[11px] text-gs-gray">
                               <span className="font-medium text-gs-black/80">{c.author.name}</span> · {formatLocalDate(new Date(c.createdAt), data.viewerLocation)} {formatLocalTime(new Date(c.createdAt), data.viewerLocation)}{c.isEdited ? " · edited" : ""}
                             </p>
-                            <LinkifiedText text={c.text} className="mt-1" />
+                            <CommentText text={c.text} viewerId={data.currentUserId} className="mt-1" />
                           </div>
                         ))
                       )}
                     </div>
-                    <textarea
-                      value={commentText}
-                      onChange={(e) => setCommentText(e.target.value)}
+                    <MentionTextarea
+                      key={`${data.id}-${commentBox}`}
+                      onEncodedChange={setCommentText}
+                      loadCandidates={() => getMentionCandidates(data.projectId, data.id)}
                       rows={2}
-                      placeholder="Add a comment…"
+                      placeholder="Add a comment… Type @ to tag someone."
+                      aria-label="Add a comment"
                       className="field field-sm mt-3 w-full py-2"
                     />
                     <div className="mt-2 flex justify-end">
