@@ -7,6 +7,7 @@ import { ActionForm, SubmitButton } from "@/components/action-form";
 import { TaskStatusChip } from "@/components/task-chips";
 import { TaskOpener, useTaskDrawer } from "@/components/task-drawer";
 import { TaskChecklist } from "@/app/(app)/projects/[id]/sprints-section";
+import { SprintTemplatesButton } from "@/app/(app)/projects/[id]/catalog-button";
 import { getSprintPanel, type SprintPanelData } from "@/lib/actions/sprint-panel";
 import { addTasksToSprint } from "@/lib/actions/sprints";
 import { isFailure, readableError } from "@/lib/action-result";
@@ -103,7 +104,8 @@ function SprintPanelBody({ sprint }: { sprint: { id: string; name: string; proje
   }, [sprint.id, reload]);
 
   useEffect(() => {
-    // A task created from the drawer (with this sprint preselected) should appear here straight away.
+    // Tasks created from the drawer, or added/moved by the templates picker, should appear here straight away. Every
+    // open row reloads: a task moved from another sprint leaves that row too.
     const onCreated = () => setReload((n) => n + 1);
     window.addEventListener("gs:task-created", onCreated);
     return () => window.removeEventListener("gs:task-created", onCreated);
@@ -134,6 +136,7 @@ function SprintPanelBody({ sprint }: { sprint: { id: string; name: string; proje
             + New task in this sprint
           </button>
         )}
+        <SprintTemplatesButton teams={data.templateGroups} sprintId={sprint.id} />
         {data.candidates.length > 0 && !adding && (
           <button type="button" onClick={() => setAdding(true)} className="btn btn-secondary btn-sm">
             + Add existing tasks

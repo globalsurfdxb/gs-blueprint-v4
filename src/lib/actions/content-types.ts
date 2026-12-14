@@ -21,7 +21,7 @@ const contentTypeSchema = z
 async function requireContentTypeManager() {
   const user = await getCurrentUser();
   if (!user || !canManageContentTypes(user)) {
-    throw new Error("Only an Admin can manage Content Types.");
+    throw new Error("You don't have permission to manage Content Types.");
   }
 }
 

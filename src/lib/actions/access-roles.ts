@@ -7,13 +7,16 @@ import { getCurrentUser } from "@/lib/auth";
 import { isAdmin } from "@/lib/permissions";
 import { runAction } from "@/lib/run-action";
 import { isPermissionKey } from "@/lib/access/catalog";
+import { isEditableRole } from "@/lib/access/roles";
 
-// Admin-managed Access Roles (permission sets). Every action here is Admin-only, and only ever
-// touches the three access_* tables — it never changes a base UserRole or any cluster/pod scoping.
+// Admin → Roles & Permissions: the permissions each base role grants (role_permissions) and the
+// admin-managed Access Roles (Permission Sets). Every action here is Admin-only and only ever touches
+// role_permissions and the three access_* tables — it never changes a user's base UserRole or any
+// cluster/pod scoping.
 
 async function requireAdmin() {
   const user = await getCurrentUser();
-  if (!user || !isAdmin(user)) throw new Error("Only an Admin can manage Permission Sets.");
+  if (!user || !isAdmin(user)) throw new Error("Only an Admin can manage roles and permissions.");
   return user;
 }
 
@@ -25,6 +28,39 @@ function cleanPermissions(raw: string[]): string[] {
 
 const nameSchema = z.string().trim().min(2, "Give the role a name (at least 2 characters).").max(60);
 const descSchema = z.string().trim().max(200).optional();
+
+/**
+ * Replace the account-wide permissions of one or more base roles (Admin → Roles & Permissions).
+ * The form names each changed role in `role` and sends its permissions as `perm:<ROLE>`; roles not
+ * named are left exactly as they are, so two Admins editing different roles don't undo each other.
+ * Admin is locked and can't be edited. Takes effect for everyone holding the role from their next
+ * page load. All named roles are saved in one transaction; the table lock serialises two saves that
+ * arrive at once, so the result is always one complete save, never a mix of both.
+ */
+export async function updateRolePermissions(formData: FormData) {
+  return runAction(async () => {
+    await requireAdmin();
+
+    const named = [...new Set(formData.getAll("role").map(String))];
+    if (named.length === 0) throw new Error("There are no changes to save.");
+    if (named.includes("ADMIN")) throw new Error("Admin always has every permission and can't be edited.");
+    const roles = named.filter(isEditableRole);
+    if (roles.length !== named.length) throw new Error("Unknown role.");
+
+    const rows = roles.flatMap((role) =>
+      cleanPermissions(formData.getAll(`perm:${role}`).map(String)).map((permission) => ({ role, permission })),
+    );
+
+    await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`LOCK TABLE "role_permissions" IN SHARE ROW EXCLUSIVE MODE`;
+      await tx.rolePermission.deleteMany({ where: { role: { in: roles } } });
+      await tx.rolePermission.createMany({ data: rows });
+    });
+
+    revalidatePath("/admin/permission-sets");
+    return { ok: true as const };
+  });
+}
 
 /** Create a new Access Role with its initial permission set. */
 export async function createAccessRole(formData: FormData) {

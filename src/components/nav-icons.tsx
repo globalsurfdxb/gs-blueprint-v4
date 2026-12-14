@@ -83,6 +83,15 @@ const PATHS: Record<string, React.ReactNode> = {
       <path d="M3 21h18" />
     </>
   ),
+  // Task Templates: a clipboard with a checklist.
+  "/admin/task-templates": (
+    <>
+      <rect x="5" y="4" width="14" height="17" rx="2" />
+      <path d="M9 4V3h6v1" />
+      <path d="M9 10l1.5 1.5L13 9" />
+      <path d="M9 16h6" />
+    </>
+  ),
   "/admin/content-types": (
     <>
       <path d="M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z" />

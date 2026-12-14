@@ -7,6 +7,8 @@ import { ActionForm, SubmitButton } from "@/components/action-form";
 import { RoleFields } from "../role-fields";
 import { PageHeader } from "@/components/page-header";
 import { Select } from "@/components/select";
+import { labelsFor } from "@/lib/access/catalog";
+import { ROLE_VALUES } from "@/lib/user-roles";
 
 export default async function NewUserPage() {
   const currentUser = await getCurrentUser();
@@ -14,10 +16,26 @@ export default async function NewUserPage() {
     redirect("/");
   }
 
-  const clusters = await prisma.cluster.findMany({
-    include: { pods: true },
-    orderBy: { name: "asc" },
-  });
+  const [clusters, permissionSets, rolePermissionRows] = await Promise.all([
+    prisma.cluster.findMany({
+      include: { pods: true },
+      orderBy: { name: "asc" },
+    }),
+    prisma.accessRole.findMany({
+      orderBy: { name: "asc" },
+      select: { id: true, name: true, permissions: { select: { permission: true } } },
+    }),
+    prisma.rolePermission.findMany({ select: { role: true, permission: true } }),
+  ]);
+
+  // "Includes: …" under the Role select, so the admin sees what the chosen role grants before saving.
+  const roleIncludes = Object.fromEntries(
+    ROLE_VALUES.map((role) => {
+      if (role === "ADMIN") return [role, "Every permission."];
+      const labels = labelsFor(rolePermissionRows.filter((r) => r.role === role).map((r) => r.permission));
+      return [role, labels.length > 0 ? `Includes: ${labels.join(", ")}.` : "No account-wide permissions."];
+    }),
+  );
 
   return (
     <div className="page-sm">
@@ -73,7 +91,38 @@ export default async function NewUserPage() {
           </Select>
         </div>
 
-        <RoleFields clusters={clusters} />
+        <RoleFields clusters={clusters} roleIncludes={roleIncludes} />
+
+        <fieldset className="flex flex-col gap-2 rounded-md border border-gs-gray/15 p-4">
+          <legend className="px-1 text-sm font-medium">Permission Sets (optional)</legend>
+          <p className="text-xs text-gs-gray">
+            Extra permissions on top of the role. You can change these later on the user&apos;s page.
+          </p>
+          {permissionSets.length === 0 ? (
+            <p className="text-xs text-gs-gray">
+              None yet. Create them in{" "}
+              <a href="/admin/permission-sets" target="_blank" rel="noreferrer" className="text-gs-red hover:underline">
+                Admin → Roles &amp; Permissions
+              </a>
+              .
+            </p>
+          ) : (
+            permissionSets.map((s) => {
+              const labels = labelsFor(s.permissions.map((p) => p.permission));
+              return (
+                <label key={s.id} className="flex items-start gap-2 text-sm">
+                  <input type="checkbox" name="accessRoleIds" value={s.id} className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>
+                    <span className="font-medium">{s.name}</span>
+                    <span className="block text-xs text-gs-gray">
+                      {labels.length > 0 ? labels.join(", ") : "Grants no permissions"}
+                    </span>
+                  </span>
+                </label>
+              );
+            })
+          )}
+        </fieldset>
 
         <SubmitButton
           pendingLabel="Creating…"

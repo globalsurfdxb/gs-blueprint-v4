@@ -73,8 +73,8 @@ function getReportScopeRaw(user: CurrentUser): ReportScope {
     };
   }
 
-  // Granted Reports access — via an assigned Access Role (the "View Reports" permission) — for a role
-  // that doesn't get the oversight reports by default. Scoped to
+  // Granted Reports access — the "View Reports" permission, from the user's role (Admin → Roles &
+  // Permissions) or a Permission Set — for a role with no oversight branch above. Scoped to
   // the user's own cluster, mirroring the Dashboard grant. Checked before the Lead branch so a
   // granted Lead gets cluster-wide oversight (the point of the grant) rather than only their own
   // team. Uses the same "any cluster-bearing role" resolution the dashboard uses. A grantee with no

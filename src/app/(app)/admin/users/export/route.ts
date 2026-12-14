@@ -4,6 +4,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { isAdmin } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { ROLE_LABELS, ROLE_VALUES } from "@/lib/user-roles";
+import { hasUserFilters, parseUserFilters, userFilterWhere } from "@/lib/user-filters";
 
 // Users & Roles — Excel (.xlsx) export, and (with ?template=1) the blank import template.
 // Admin-only, like the page it hangs off. Password hashes are never exported. The export uses the
@@ -102,7 +103,12 @@ export async function GET(req: NextRequest) {
     });
   }
 
+  // The page's search/filters travel in the export link, so "Export filtered" downloads exactly the
+  // users on screen (across every page). No filters → the full roster, as before.
+  const filters = parseUserFilters(req.nextUrl.searchParams);
+  const filtered = hasUserFilters(filters);
   const users = await prisma.user.findMany({
+    where: userFilterWhere(filters),
     include: { roles: { include: { cluster: true, pod: true, restrictedPods: { include: { pod: true } } } } },
     orderBy: { name: "asc" },
   });
@@ -142,7 +148,7 @@ export async function GET(req: NextRequest) {
     status: 200,
     headers: {
       "Content-Type": XLSX_TYPE,
-      "Content-Disposition": `attachment; filename="users-${stamp}.xlsx"`,
+      "Content-Disposition": `attachment; filename="users-${filtered ? "filtered-" : ""}${stamp}.xlsx"`,
       "Cache-Control": "no-store",
     },
   });

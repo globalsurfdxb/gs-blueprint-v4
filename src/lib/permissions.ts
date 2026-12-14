@@ -4,10 +4,10 @@ import type { CurrentUser } from "@/lib/auth";
 import type { Project, Task, RoleName } from "@/generated/prisma/client";
 import { PERMISSION, type PermissionKey } from "@/lib/access/catalog";
 
-/** Does this user hold a flat, account-level permission granted via an assigned Access Role
- * (admin-managed permission sets)? Always additive — an Access Role only ever WIDENS access, so
- * every check below reads `<existing base-role logic> || hasPermission(user, …)`. Scoped and
- * relational authority is never expressed this way; it stays in the role/cluster logic. */
+/** Does this user hold a flat, account-level permission — granted by their base role (editable in
+ * Admin → Roles & Permissions, see getCurrentUser) or by an assigned Permission Set? Account-wide
+ * checks read `isAdmin(user) || hasPermission(user, …)`; Admin is never stored, it passes on its own.
+ * Scoped and relational authority is never expressed this way; it stays in the role/cluster logic. */
 export function hasPermission(user: CurrentUser, permission: PermissionKey) {
   return user.grantedPermissions?.includes(permission) ?? false;
 }
@@ -83,48 +83,31 @@ export function isDependencyCoordinator(user: CurrentUser) {
   return user.roles.some((r) => r.role === "ACCOUNT_CLIENT_SERVICES" && r.clusterId == null);
 }
 
-/** Dashboards are an oversight surface (PRD 8.8): Admin sees agency-wide, each Cluster Head
- * sees the same widgets scoped to their own cluster. Any other user can be granted it with the
- * "View Dashboard" permission on an assigned Access Role — then they see it scoped to their own cluster
- * (see dashboard.ts). The retired User.dashboardAccess flag is no longer read: its holders were moved onto
- * the "Dashboard Viewers" role (migration 20261213120000), where the grant can be seen and revoked. */
+/** Dashboards are an oversight surface (PRD 8.8): Admin sees agency-wide; anyone holding "View
+ * Dashboard" — by default the Cluster Head role, or via a Permission Set — sees the same widgets
+ * scoped to their own cluster (see dashboard.ts). */
 export function canViewDashboard(user: CurrentUser) {
-  return isAdmin(user) || isAnyClusterHead(user) || hasPermission(user, PERMISSION.VIEW_DASHBOARD);
+  return isAdmin(user) || hasPermission(user, PERMISSION.VIEW_DASHBOARD);
 }
 
-/** Reports (PRD 8.9) are for the roles that monitor delivery and margin across projects:
- * Admin (agency-wide), a Cluster Head (their cluster), and Account/Client Services (their
- * cluster's clients). Any other user can be granted it with the "View Reports" permission on an
- * assigned Access Role — then the reports are scoped to their own cluster (see getReportScope in
- * reports.ts). Every report scopes its own rows to the viewer beyond this gate. The retired
- * User.reportsAccess flag is no longer read: its holders were moved onto the "Report Viewers" role
- * (migration 20261213120000). */
+/** Reports (PRD 8.9) are for the roles that monitor delivery and margin across projects: Admin
+ * (agency-wide), plus anyone holding "View Reports" — by default Cluster Head (their cluster) and
+ * cluster-scoped Account/Client Services (their cluster's clients). Every report scopes its own rows
+ * to the viewer beyond this gate (getReportScope in reports.ts). */
 export function canViewReports(user: CurrentUser) {
-  return (
-    isAdmin(user) ||
-    isAnyClusterHead(user) ||
-    isAnyAccountClientServices(user) ||
-    hasPermission(user, PERMISSION.VIEW_REPORTS)
-  );
+  return isAdmin(user) || hasPermission(user, PERMISSION.VIEW_REPORTS);
 }
 
 /**
- * The Timesheet / Hours report (per-person logged hours). Deliberately NOT gated by
- * canViewReports: it is available to every delivery role — Contributor (own hours only), Lead
- * (their Task Group[s]), Cluster Head (their cluster, pod-restricted where it applies), Admin
- * (org-wide) — and, on request, to cluster-scoped Account/Client Services (the Account Managers,
- * limited to their cluster's projects). This reverses the earlier "ACS stays outside hours data"
- * rule for that role; a cluster-less Dependency Tracker coordinator is still excluded (they have
- * no cluster scope to report on). Per-row scoping is applied in getTimeLogReport, not here.
+ * The Timesheet / Hours report (per-person logged hours). Deliberately NOT gated by canViewReports:
+ * "View Hours Report" is held by default by every delivery role — Contributor (own hours only), Lead
+ * (their Task Group[s]), Cluster Head (their cluster, pod-restricted where it applies) — and by
+ * cluster-scoped Account/Client Services (their cluster's projects); Admin sees it org-wide. A
+ * cluster-less Dependency Tracker coordinator gets no role permissions, so stays excluded. Per-row
+ * scoping is applied in getTimeLogReport, not here; a holder with no report scope sees no rows.
  */
 export function canViewHoursReport(user: CurrentUser) {
-  return (
-    isAdmin(user) ||
-    isAnyClusterHead(user) ||
-    isAnyAccountClientServices(user) ||
-    isLead(user) ||
-    isContributor(user)
-  );
+  return isAdmin(user) || hasPermission(user, PERMISSION.VIEW_HOURS_REPORT);
 }
 
 /** Cross-project search & filters (PRD 8.10) is an oversight capability — the same roles
@@ -250,18 +233,18 @@ export function isDeliveryClusterHeadOnly(user: CurrentUser) {
   );
 }
 
-/** Creating a brand-new client: Admin or Accountant (intake) only — Account/Client
- * Services and Cluster Head can still view/edit existing ones, but never originate one. */
+/** Creating a brand-new client: Admin, or anyone holding "Create Clients" — by default the
+ * Accountant role (intake). */
 export function canCreateClient(user: CurrentUser) {
-  return isAdmin(user) || isAccountant(user) || hasPermission(user, PERMISSION.CREATE_CLIENTS);
+  return isAdmin(user) || hasPermission(user, PERMISSION.CREATE_CLIENTS);
 }
 
 // ---------- Projects ----------
 
-/** Creating a brand-new project: Admin or Accountant (intake) only — Cluster Head and
- * Account/Client Services cannot. */
+/** Creating a brand-new project: Admin, or anyone holding "Create Projects" — by default the
+ * Accountant role (intake). */
 export function canCreateProject(user: CurrentUser) {
-  return isAdmin(user) || isAccountant(user) || hasPermission(user, PERMISSION.CREATE_PROJECTS);
+  return isAdmin(user) || hasPermission(user, PERMISSION.CREATE_PROJECTS);
 }
 
 /**
@@ -920,26 +903,50 @@ export async function canApproveCalendarFinalDelivery(user: CurrentUser, project
   return isProjectSocialMediaLead(user, projectId);
 }
 
-/** Content Type settings (name + lead-time values) are Admin-managed only — no other
- * role originates or edits the list the Content/Design due-date math is computed from. */
+/** Content Type settings (name + lead-time values) — the list the Content/Design due-date math is
+ * computed from. Admin, or anyone holding "Manage Content Types" (no role holds it by default). */
 export function canManageContentTypes(user: CurrentUser) {
-  return isAdmin(user);
+  return isAdmin(user) || hasPermission(user, PERMISSION.MANAGE_CONTENT_TYPES);
 }
 
-/** Bug Tracking is enabled per-discipline (pod) by an Admin only (PRD 8.2.4) — same
- * Admin-only settings pattern as Content Types. */
+/** Bug Tracking is enabled per-discipline (pod) (PRD 8.2.4): Admin, or anyone holding "Manage Bug
+ * Tracking" (no role holds it by default). */
 export function canManageBugTracking(user: CurrentUser) {
-  return isAdmin(user);
+  return isAdmin(user) || hasPermission(user, PERMISSION.MANAGE_BUG_TRACKING);
 }
 
-/** The Content Body field is enabled per-discipline (pod) by an Admin only (PRD 8.12) —
- * same Admin-only settings pattern as Bug Tracking. */
+/** The Content Body field is enabled per-discipline (pod) (PRD 8.12): Admin, or anyone holding
+ * "Manage Content Body" (no role holds it by default). */
 export function canManageContentBody(user: CurrentUser) {
-  return isAdmin(user);
+  return isAdmin(user) || hasPermission(user, PERMISSION.MANAGE_CONTENT_BODY);
 }
 
-/** Sprint Workflow is enabled per-discipline (pod) by an Admin only (PRD 8.14) — same
- * Admin-only settings pattern as Bug Tracking / Content Body. */
+/**
+ * Task Templates (Settings → Task Templates): may this user edit THIS team's (pod's) templates?
+ * Admin: every team. Anyone else needs "Manage Task Templates" (Leads and Cluster Heads by default),
+ * and then only for the team(s) their role covers — the pod on their role (a Lead's or Contributor's
+ * own team), or, for a role with a cluster but no pod, every pod in that cluster (narrowed by a
+ * Cluster Head's pod restriction). A role with neither (Accountant) covers no team.
+ */
+export function canManageTemplatesForPod(user: CurrentUser, pod: { id: string; clusterId: string }) {
+  if (isAdmin(user)) return true;
+  if (!hasPermission(user, PERMISSION.MANAGE_TASK_TEMPLATES)) return false;
+  return user.roles.some((r) => {
+    if (r.podId) return r.podId === pod.id;
+    if (!r.clusterId || r.clusterId !== pod.clusterId) return false;
+    if (r.role === "CLUSTER_HEAD") return clusterHeadInPodScope(user, pod.clusterId, pod.id);
+    return true;
+  });
+}
+
+/** Shows Settings → Task Templates: Admin, or "Manage Task Templates" with a role that covers a team. */
+export function canManageTaskTemplates(user: CurrentUser) {
+  if (isAdmin(user)) return true;
+  return hasPermission(user, PERMISSION.MANAGE_TASK_TEMPLATES) && user.roles.some((r) => !!r.podId || !!r.clusterId);
+}
+
+/** Sprint Workflow is enabled per-discipline (pod) (PRD 8.14): Admin, or anyone holding "Manage
+ * Sprint Workflow" (no role holds it by default). */
 export function canManageSprintWorkflow(user: CurrentUser) {
   return isAdmin(user) || hasPermission(user, PERMISSION.MANAGE_SPRINT_WORKFLOW);
 }

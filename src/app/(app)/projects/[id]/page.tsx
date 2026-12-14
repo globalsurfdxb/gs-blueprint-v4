@@ -64,6 +64,7 @@ import { bugCountsOf, bugSprintTiming } from "@/lib/bug-sprints";
 import { assignBugsInBulk } from "@/lib/actions/bug-assign";
 import { getGroupAssigneePool } from "@/lib/task-assignment";
 import { statusLabel } from "@/lib/bug";
+import { sprintTemplateTeams } from "@/lib/task-templates";
 import { setTeamCapacity } from "@/lib/actions/team-capacity";
 import { createMilestone, updateMilestone, toggleMilestone, reorderMilestone, deleteMilestone } from "@/lib/actions/milestones";
 import { MilestonesSection } from "./milestones-section";
@@ -377,10 +378,10 @@ export default async function ProjectDetailPage({
     where: { projectId_userId: { projectId: project.id, userId: user.id } },
     select: { id: true },
   }));
-  // Which of this project's disciplines have a Task Catalog, so an authorized creator sees the
-  // "+ Add from catalog" button on that group. One grouped query, never per group. Only someone who may create tasks
-  // for others (canCreateTaskInGroup, the same gate addTasksFromCatalog enforces) gets the button: a Contributor's
-  // self-create right covers one task assigned to themselves, not bulk-adding the catalog.
+  // Which of this project's teams have Task Templates, so an authorized creator sees "+ Add from templates" on that
+  // group (and on its sprints' boards). One grouped query, never per group. Only someone who may create tasks for
+  // others (canCreateTaskInGroup, the same gate addTasksFromCatalog enforces) gets the button: a Contributor's
+  // self-create right covers one task assigned to themselves, not bulk-adding templates.
   const projectPodIds = [...new Set(project.taskGroups.map((g) => g.podId).filter((id): id is string => !!id))];
   const catalogPodIds = new Set(
     !canCreateAnywhere || projectPodIds.length === 0
@@ -426,6 +427,11 @@ export default async function ProjectDetailPage({
     })
     .filter((c) => c.visible)
     .sort((a, b) => groupRelevance(user, a.group) - groupRelevance(user, b.group));
+  // Teams behind "+ Add from templates" on each open sprint's board (the Sprints page offers the same, see getSprintPanel).
+  const sprintTemplateGroups = sprintTemplateTeams(
+    groupCards.filter((c) => c.canUseCatalog).map((c) => c.group),
+    catalogPodIds,
+  );
 
   // A viewer who can't see every task in a Sprint-enabled group (e.g. a Contributor) only sees the
   // sprints that hold a task they can see — not other people's sprints — and counts only those tasks.
@@ -857,6 +863,7 @@ export default async function ProjectDetailPage({
             updateAction={updateSprint}
             setStatusAction={setSprintStatus}
             addTasksAction={addTasksToSprint}
+            templateGroups={sprintTemplateGroups}
             candidates={sprintCandidates}
             tasksBySprint={Object.fromEntries(
               visibleSprintsByRelevance.map((sp) => [sp.id, flatViewTasks.filter((t) => t.sprintId === sp.id)]),

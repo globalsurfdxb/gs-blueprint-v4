@@ -7,6 +7,11 @@ import { SprintProgress } from "@/components/sprint-progress";
 import { KanbanBoard, type ViewTask } from "@/components/task-views";
 import { TaskDrawerProvider, useTaskDrawer } from "@/components/task-drawer";
 import type { SprintCounts } from "@/lib/sprint-dashboard";
+import { SprintTemplatesButton } from "./catalog-button";
+import type { SprintTemplateTeam } from "@/lib/task-templates";
+
+/** A team on this project whose Task Templates can go straight into a sprint. */
+export type SprintTemplateGroup = SprintTemplateTeam;
 
 /** An existing task that could be put into a sprint (backlog, or sitting in another open sprint). */
 export type SprintCandidate = {
@@ -225,6 +230,7 @@ function SprintPanel({
   canCreateTask,
   projectId,
   candidates,
+  templateGroups,
   updateAction,
   setStatusAction,
   addTasksAction,
@@ -238,6 +244,7 @@ function SprintPanel({
   canCreateTask: boolean;
   projectId: string;
   candidates: SprintCandidate[];
+  templateGroups: SprintTemplateGroup[];
   updateAction: (id: string, formData: FormData) => void;
   setStatusAction: (id: string, formData: FormData) => void;
   addTasksAction: (id: string, formData: FormData) => void;
@@ -248,6 +255,7 @@ function SprintPanel({
   const addWithId = addTasksAction.bind(null, sprint.id);
   // Tasks already in THIS sprint can't be added again; a completed sprint takes no new tasks.
   const addable = sprint.status === "COMPLETED" ? [] : candidates.filter((c) => c.sprintId !== sprint.id);
+  const templates = sprint.status === "COMPLETED" ? [] : templateGroups;
   const updateWithId = updateAction.bind(null, sprint.id);
   const setStatusWithId = setStatusAction.bind(null, sprint.id);
   const panelId = `sprint-panel-${sprint.id}`;
@@ -367,7 +375,7 @@ function SprintPanel({
             </ActionForm>
           )}
 
-          {((canCreateTask && drawer && sprint.status !== "COMPLETED") || addable.length > 0) && (
+          {((canCreateTask && drawer && sprint.status !== "COMPLETED") || addable.length > 0 || templates.length > 0) && (
             <div className="flex flex-wrap items-start gap-2 border-t border-gs-gray/10 px-4 py-3">
               {canCreateTask && drawer && sprint.status !== "COMPLETED" && (
                 <button
@@ -378,6 +386,7 @@ function SprintPanel({
                   + New task in this sprint
                 </button>
               )}
+              <SprintTemplatesButton teams={templates} sprintId={sprint.id} />
               {addable.length > 0 &&
                 (!adding ? (
                   <button type="button" onClick={() => setAdding(true)} className="btn btn-secondary btn-sm">
@@ -395,7 +404,7 @@ function SprintPanel({
             <KanbanBoard tasks={tasks} surfacePath={surfacePath} />
             {tasks.length === 0 && (
               <p className="px-1 pt-3 text-sm text-gs-gray">
-                No tasks in this sprint yet — use “+ New task in this sprint”, “+ Add existing tasks”, or a task&apos;s Sprint field.
+                No tasks in this sprint yet — use “+ New task in this sprint”, a team&apos;s templates, “+ Add existing tasks”, or a task&apos;s Sprint field.
               </p>
             )}
           </div>
@@ -478,6 +487,7 @@ export function SprintsSection({
   canCreateTask,
   projectId,
   candidates,
+  templateGroups = [],
   createAction,
   updateAction,
   setStatusAction,
@@ -487,6 +497,8 @@ export function SprintsSection({
   canCreateTask: boolean;
   projectId: string;
   candidates: SprintCandidate[];
+  /** Teams on this project whose templates can be added straight into a sprint (see the project page). */
+  templateGroups?: SprintTemplateGroup[];
   addTasksAction: (id: string, formData: FormData) => void;
   tasksBySprint: Record<string, ViewTask[]>;
   surfacePath: string;
@@ -560,6 +572,7 @@ export function SprintsSection({
                 canCreateTask={canCreateTask}
                 projectId={projectId}
                 candidates={candidates}
+                templateGroups={templateGroups}
                 updateAction={updateAction}
                 setStatusAction={setStatusAction}
                 addTasksAction={addTasksAction}

@@ -12,12 +12,12 @@ const schema = z.object({
   enabled: z.enum(["true", "false"]),
 });
 
-/** Toggle Bug Tracking for one discipline (pod) — Admin only (PRD 8.2.4). */
+/** Toggle Bug Tracking for one discipline (pod) — Admin, or "Manage Bug Tracking" (PRD 8.2.4). */
 export async function setPodBugTracking(formData: FormData) {
   return runAction(async () => {
   const user = await getCurrentUser();
   if (!user || !canManageBugTracking(user)) {
-    throw new Error("Only an Admin can manage Bug Tracking settings.");
+    throw new Error("You don't have permission to manage Bug Tracking settings.");
   }
 
   const parsed = schema.safeParse({

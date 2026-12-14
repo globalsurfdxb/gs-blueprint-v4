@@ -61,12 +61,12 @@ const podToggleSchema = z.object({
   enabled: z.enum(["true", "false"]),
 });
 
-/** Toggle the Content Body field for one discipline (pod) — Admin only (PRD 8.12). */
+/** Toggle the Content Body field for one discipline (pod) — Admin, or "Manage Content Body" (PRD 8.12). */
 export async function setPodContentBody(formData: FormData) {
   return runAction(async () => {
   const user = await getCurrentUser();
   if (!user || !canManageContentBody(user)) {
-    throw new Error("Only an Admin can manage Content Body settings.");
+    throw new Error("You don't have permission to manage Content Body settings.");
   }
 
   const parsed = podToggleSchema.safeParse({

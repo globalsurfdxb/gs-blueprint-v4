@@ -12,12 +12,12 @@ const schema = z.object({
   enabled: z.enum(["true", "false"]),
 });
 
-/** Toggle Sprint Workflow for one discipline (pod) — Admin only (PRD 8.14). */
+/** Toggle Sprint Workflow for one discipline (pod) — Admin, or "Manage Sprint Workflow" (PRD 8.14). */
 export async function setPodSprintWorkflow(formData: FormData) {
   return runAction(async () => {
   const user = await getCurrentUser();
   if (!user || !canManageSprintWorkflow(user)) {
-    throw new Error("Only an Admin can manage Sprint Workflow settings.");
+    throw new Error("You don't have permission to manage Sprint Workflow settings.");
   }
 
   const parsed = schema.safeParse({

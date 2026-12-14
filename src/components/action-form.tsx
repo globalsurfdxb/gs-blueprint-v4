@@ -91,16 +91,19 @@ export function SubmitButton({
   children,
   pendingLabel,
   className,
+  disabled,
 }: {
   children: React.ReactNode;
   pendingLabel?: string;
   className?: string;
+  /** Also disable it when there is nothing to submit (e.g. no unsaved changes). */
+  disabled?: boolean;
 }) {
   const { pending } = useFormStatus();
   return (
     <button
       type="submit"
-      disabled={pending}
+      disabled={pending || disabled}
       aria-busy={pending}
       className={`${className ?? ""} disabled:opacity-60`}
     >

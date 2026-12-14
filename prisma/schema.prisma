@@ -104,8 +104,8 @@ enum SprintStatus {
   COMPLETED
 }
 
-// Task Catalog (SEO playbook, v1.30) — the cadence label a catalog task carries. Metadata/filter
-// only; it does NOT drive any auto-generation in v1. Values mirror the SEO task sheet.
+// Task Templates — the cadence label a template carries. Metadata/filter only; it does NOT drive any
+// auto-generation. Values started from the SEO task sheet (v1.30) and suit every team.
 enum TaskTemplateFrequency {
   ONE_TIME
   WEEKLY
@@ -180,6 +180,22 @@ model User {
   accessRolesCreated   AccessRole[]        @relation("AccessRoleCreatedBy")
 
   @@map("users")
+}
+
+// ---------- Role permissions (the editable, account-wide half of each base role) ----------
+// Which catalog permissions (src/lib/access/catalog.ts) each base role grants, edited by an Admin
+// under Admin → Roles & Permissions. ADMIN is never stored: an Admin always holds every permission.
+// Account/Client Services rows apply only to ACS users WITH a cluster — a cluster-less ACS (the
+// Dependency Tracker coordinator) gets none of them. Team/cluster authority (what a Lead may do in
+// their own group, a Cluster Head over their cluster…) is NOT stored here; it stays in permissions.ts.
+model RolePermission {
+  id         String   @id @default(cuid())
+  role       RoleName
+  permission String
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@unique([role, permission])
+  @@map("role_permissions")
 }
 
 // ---------- Access Roles (admin-managed permission sets, AWS-IAM-style) ----------
@@ -269,10 +285,11 @@ model Pod {
   @@map("pods")
 }
 
-// Task Catalog (SEO playbook, v1.30). A reusable, per-discipline (pod) library of standard tasks —
-// e.g. the SEO team's recurring playbook. An authorized creator picks from it to bulk-create real
-// Tasks into a project's Task Group (optionally straight into a Sprint). The catalog is Admin-managed
-// and seeded from the team's own list; the created Tasks are ordinary Tasks, independent thereafter.
+// Task Templates (began as the SEO Task Catalog, v1.30). Each team (pod) keeps its own library of
+// standard tasks, managed in Settings → Task Templates by Admin and by whoever holds "Manage Task
+// Templates" for that team (Leads and Cluster Heads by default). Anyone who may create tasks in a
+// project picks from it to bulk-create real Tasks into a Task Group, optionally straight into a Sprint.
+// The created Tasks are ordinary Tasks, independent of the template afterwards.
 model TaskTemplate {
   id                String                @id @default(cuid())
   podId             String                @map("pod_id")
@@ -281,8 +298,13 @@ model TaskTemplate {
   name              String                // the task itself, e.g. "Technical SEO audit"
   frequency         TaskTemplateFrequency
   // Advisory only — the team's own owner label (e.g. "Technical SEO"), NOT an app role. Shown as a
-  // hint; only "SEO Team Lead" auto-assigns (to the target group's Lead) when tasks are created.
+  // hint on the template and copied into the created task's description.
   defaultOwnerLabel String?               @map("default_owner_label")
+  // On: a task created from this template is assigned to the target group's Lead. Off: it is left
+  // unassigned for the Lead to allocate. (Replaces the old "SEO Team Lead" owner-label rule.)
+  assignToLead      Boolean               @default(false) @map("assign_to_lead")
+  // Optional how-to, copied onto each task created from the template.
+  instructions      String?
   priority          TaskPriority          @default(MEDIUM)
   sortOrder         Int                   @default(0) @map("sort_order")
   active            Boolean               @default(true)
@@ -678,7 +700,7 @@ model Task {
   pairedContentTaskId  String?   @unique @map("paired_content_task_id")
   pairedContentTask    Task?     @relation("CalendarPair", fields: [pairedContentTaskId], references: [id], onDelete: SetNull)
   pairedDesignTask     Task?     @relation("CalendarPair")
-  // Set when the task was bulk-created from a Task Catalog entry (SEO playbook, v1.30). Traceability
+  // Set when the task was bulk-created from a Task Template (began as the SEO catalog, v1.30). Traceability
   // only; the task is fully independent afterwards, and clearing the template never alters the task.
   sourceTemplateId  String?       @map("source_template_id")
   sourceTemplate    TaskTemplate? @relation(fields: [sourceTemplateId], references: [id], onDelete: SetNull)

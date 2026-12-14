@@ -8,6 +8,7 @@ import { DeleteUserButton } from "./delete-user-button";
 import { ReassignDeleteForm } from "./reassign-delete-form";
 import { AssignAccessRoles } from "./assign-access-roles";
 import { labelsFor } from "@/lib/access/catalog";
+import { roleTakesPermissions } from "@/lib/access/roles";
 import { PageHeader } from "@/components/page-header";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { PasswordInput } from "@/components/password-input";
@@ -29,7 +30,7 @@ export default async function EditUserPage({ params }: { params: Promise<{ id: s
   }
 
   const { id } = await params;
-  const [user, clusters, activeUsers, allAccessRoles] = await Promise.all([
+  const [user, clusters, activeUsers, allAccessRoles, rolePermissionRows] = await Promise.all([
     prisma.user.findUnique({
       where: { id },
       include: {
@@ -46,6 +47,7 @@ export default async function EditUserPage({ params }: { params: Promise<{ id: s
       orderBy: { name: "asc" },
     }),
     prisma.accessRole.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }),
+    prisma.rolePermission.findMany({ select: { role: true, permission: true } }),
   ]);
 
   if (!user) notFound();
@@ -138,10 +140,10 @@ export default async function EditUserPage({ params }: { params: Promise<{ id: s
         </div>
 
         <p className="rounded-md bg-gs-light/60 px-3 py-2 text-xs text-gs-gray">
-          Dashboard, Reports and QA (close/reopen bugs) access are now granted through{" "}
-          <a href="/admin/permission-sets" className="text-gs-red hover:underline">Permission Sets</a> — create a set with
-          the <strong>View Dashboard</strong>, <strong>View Reports</strong> or <strong>QA — Close / Reopen Bugs</strong>{" "}
-          permission and assign it below.
+          Dashboard, Reports, QA (close/reopen bugs) and the other account-wide permissions come from the user&apos;s
+          role — set per role in{" "}
+          <a href="/admin/permission-sets" className="text-gs-red hover:underline">Roles &amp; Permissions</a> — plus any
+          Permission Sets assigned below.
         </p>
 
         <div className="mt-2 flex items-center gap-3">
@@ -237,6 +239,20 @@ export default async function EditUserPage({ params }: { params: Promise<{ id: s
                   {r.restrictedPods.length > 0 &&
                     ` · Restricted to ${r.restrictedPods.map((rp) => rp.pod.name).join(", ")}`}
                 </span>
+                <span className="mt-0.5 block text-xs text-gs-gray">
+                  {r.role === "ADMIN"
+                    ? "Every permission."
+                    : !roleTakesPermissions(r)
+                      ? "No cluster: a Dependency Tracker coordinator, so the role's permissions don't apply."
+                      : (() => {
+                          const labels = labelsFor(
+                            rolePermissionRows.filter((p) => p.role === r.role).map((p) => p.permission),
+                          );
+                          return labels.length > 0
+                            ? `From this role: ${labels.join(", ")}.`
+                            : "This role has no account-wide permissions.";
+                        })()}
+                </span>
                 <details className="mt-1">
                   <summary className="cursor-pointer text-xs text-gs-gray hover:text-gs-black">
                     Change
@@ -265,7 +281,7 @@ export default async function EditUserPage({ params }: { params: Promise<{ id: s
         <p className="mt-1 text-xs text-gs-gray">
           Admin-managed bundles of permissions, added on top of the base role above (they only ever widen access).
           Define them in{" "}
-          <a href="/admin/permission-sets" className="text-gs-red hover:underline">Admin → Permission Sets</a>.
+          <a href="/admin/permission-sets" className="text-gs-red hover:underline">Admin → Roles &amp; Permissions</a>.
         </p>
         <AssignAccessRoles userId={user.id} assigned={assignedAccessRoles} available={availableAccessRoles} />
       </div>

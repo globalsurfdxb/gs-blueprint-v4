@@ -1,7 +1,10 @@
-// Seeds the SEO Task Catalog (data/seo-task-catalog.json) into the "SEO" discipline (pod).
-// The JSON is the source of truth, so this reseeds cleanly: it replaces the pod's existing
-// templates. Tasks already created from old entries keep working — their source_template_id
-// just goes null (onDelete: SetNull). Run with DATABASE_URL pointed at the target database:
+// Seeds the SEO team's Task Templates (data/seo-task-catalog.json) into the "SEO" team (pod).
+//
+// Teams now maintain their templates themselves in Settings → Task Templates, so this is only for a
+// first load. If the SEO team already has templates it stops, because reseeding REPLACES them and
+// would throw away every edit made on that page. Pass --replace to do that deliberately. Tasks
+// already created from old entries keep working — their source_template_id just goes null
+// (onDelete: SetNull). Run with DATABASE_URL pointed at the target database:
 //   LOCAL: DATABASE_URL="postgresql://gs:gs_local@localhost:5433/gs_blueprint" npx tsx prisma/seed-seo-templates.ts
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -36,6 +39,14 @@ async function main() {
   }
   const pod = seoPods[0];
 
+  const existing = await prisma.taskTemplate.count({ where: { podId: pod.id } });
+  if (existing > 0 && !process.argv.includes("--replace")) {
+    throw new Error(
+      `The SEO team already has ${existing} templates. Reseeding would replace them and lose any edits made in ` +
+        "Settings → Task Templates. Re-run with --replace only if that is really what you want.",
+    );
+  }
+
   const removed = await prisma.taskTemplate.deleteMany({ where: { podId: pod.id } });
   await prisma.taskTemplate.createMany({
     data: items.map((i) => ({
@@ -44,6 +55,8 @@ async function main() {
       name: i.name,
       frequency: i.frequency,
       defaultOwnerLabel: i.defaultOwnerLabel,
+      // The sheet's "SEO Team Lead" owner meant "give it to the group's Lead".
+      assignToLead: i.defaultOwnerLabel === "SEO Team Lead",
       priority: i.priority,
       sortOrder: i.sortOrder,
     })),
