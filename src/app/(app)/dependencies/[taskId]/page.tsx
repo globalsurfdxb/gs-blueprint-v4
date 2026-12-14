@@ -8,7 +8,7 @@ import { isCrossDepartmentTask } from "@/lib/dependency-tracker";
 import { formatDate } from "@/lib/format";
 import { daysOverdue, formatLocalDateTime } from "@/lib/timezone";
 import { PageHeader } from "@/components/page-header";
-import { LinkifiedText } from "@/components/linkified-text";
+import { CommentText } from "@/components/comment-text";
 
 /**
  * Read-only task view for a Dependency Tracker (PRD 8.13, v1.26). Deliberately a dedicated
@@ -151,7 +151,7 @@ export default async function DependencyTaskPage({ params }: { params: Promise<{
                 <p className="text-xs text-gs-gray">
                   {c.author.name} · {formatLocalDateTime(c.createdAt, user.location)}{c.isEdited ? " · edited" : ""}
                 </p>
-                <LinkifiedText text={c.text} className="mt-1" />
+                <CommentText text={c.text} viewerId={user.id} className="mt-1" />
               </div>
             ))}
           </div>

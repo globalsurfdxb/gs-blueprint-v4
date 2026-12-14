@@ -8,8 +8,9 @@ export const RESOLVED_REMINDER: Prisma.NotificationWhereInput = {
 };
 
 /** Notification types addressed to the recipient personally, even though the task is someone else's: a deliverable
- * they were waiting on has been completed. These are never filed as team updates. */
-const PERSONAL_TYPES: NotificationType[] = ["DEPENDENCY_COMPLETED"];
+ * they were waiting on has been completed, or someone @mentioned them in a comment. These are never filed as team
+ * updates. */
+const PERSONAL_TYPES: NotificationType[] = ["DEPENDENCY_COMPLETED", "MENTIONED"];
 
 /** A notification about a task that is assigned to SOMEONE ELSE (a team update, as opposed to my own work).
  * Notifications with no task, or about an unassigned task, count as mine — and so do the PERSONAL_TYPES. */

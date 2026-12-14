@@ -12,7 +12,7 @@ import { PageHeader } from "@/components/page-header";
 import { ActionForm } from "@/components/action-form";
 
 // Icon + tint per notification type, so the list can be scanned by what happened rather than read line by line.
-const TYPE_STYLE: Record<string, { icon: TileIcon | "comment" | "people"; chip: string }> = {
+const TYPE_STYLE: Record<string, { icon: TileIcon | keyof typeof EXTRA_ICONS; chip: string }> = {
   TASK_ASSIGNED: { icon: "list", chip: "bg-sky-50 text-sky-600" },
   DUE_TOMORROW: { icon: "clock", chip: "bg-amber-50 text-amber-600" },
   OVERDUE: { icon: "alert", chip: "bg-gs-red/10 text-gs-red" },
@@ -23,9 +23,16 @@ const TYPE_STYLE: Record<string, { icon: TileIcon | "comment" | "people"; chip: 
   PROJECT_ASSIGNED: { icon: "people", chip: "bg-sky-50 text-sky-600" },
   TASK_HANDOFF_RECEIVED: { icon: "hourglass", chip: "bg-sky-50 text-sky-600" },
   DEPENDENCY_COMPLETED: { icon: "check", chip: "bg-emerald-100 text-emerald-700" },
+  MENTIONED: { icon: "at", chip: "bg-gs-red/10 text-gs-red" },
 };
 const EXTRA_ICONS = {
   comment: <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z" />,
+  at: (
+    <>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-3.9 7.9" />
+    </>
+  ),
   people: (
     <>
       <circle cx="9" cy="8" r="3.5" />
@@ -185,7 +192,7 @@ export default async function NotificationsPage({ searchParams }: { searchParams
                   const pid = projectIdOf(n);
                   const project = pid ? projectById.get(pid) : undefined;
                   const style = TYPE_STYLE[n.type] ?? { icon: "list" as const, chip: "bg-gs-light text-gs-gray" };
-                  const iconPaths = style.icon === "comment" || style.icon === "people" ? EXTRA_ICONS[style.icon] : TILE_ICONS[style.icon];
+                  const iconPaths = style.icon in EXTRA_ICONS ? EXTRA_ICONS[style.icon as keyof typeof EXTRA_ICONS] : TILE_ICONS[style.icon as TileIcon];
                   const href = hrefOf(n, project);
 
                   const content = (

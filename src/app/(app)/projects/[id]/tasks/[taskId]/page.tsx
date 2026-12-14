@@ -52,7 +52,7 @@ import {
   resumeTaskFromHold,
 } from "@/lib/actions/task-status";
 import { startTimer, stopTimer, editTimeLog } from "@/lib/actions/time-tracking";
-import { addComment, editComment, deleteComment } from "@/lib/actions/comments";
+import { addComment, editComment, deleteComment, getMentionCandidates } from "@/lib/actions/comments";
 import { addAttachment, editAttachment, deleteAttachment } from "@/lib/actions/attachments";
 import { formatDuration, secondsSince, subtractWorkingDays, MONTH_NAMES, formatDate } from "@/lib/format";
 import { WORKFLOW_LABEL, workflowOf } from "@/lib/calendar-workflow";
@@ -126,7 +126,8 @@ export default async function TaskDetailPage({
         parentTask: true,
         subtasks: { include: { assignedTo: true }, orderBy: { createdAt: "asc" } },
         timeLogs: { include: { user: { select: { name: true } }, editedBy: { select: { name: true } } } },
-        comments: { include: { author: true }, orderBy: { createdAt: "asc" } },
+        // Only the author's id and name: the comments go to the browser, so never the whole user row.
+        comments: { include: { author: { select: { id: true, name: true } } }, orderBy: { createdAt: "asc" } },
         attachments: { include: { addedBy: true }, orderBy: { createdAt: "asc" } },
         contentType: true,
         monthlyBrief: true,
@@ -599,6 +600,7 @@ export default async function TaskDetailPage({
         currentUserId={user.id}
         viewerLocation={user.location}
         canDelete={isAdmin(user)}
+        loadMentionCandidates={getMentionCandidates.bind(null, project.id, task.id)}
         addAction={addComment.bind(null, project.id, task.id)}
         editAction={editComment.bind(null, project.id, task.id)}
         deleteAction={deleteComment.bind(null, project.id, task.id)}
