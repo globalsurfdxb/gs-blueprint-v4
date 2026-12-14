@@ -50,11 +50,37 @@ database as a single JSON file. Two paths:
   rest when `BACKUP_ENCRYPTION_KEY` is set), and records it in the `backups` table with a history
   list to re-download or delete. Requires `BLOB_READ_WRITE_TOKEN`.
 
-This is a logical export for convenience and migration — it is **not** a physical `pg_dump` and not
-a one-click restore (Vercel's serverless runtime has no `pg_dump` and tight time/memory limits).
-Every snapshot contains all data, **including password hashes**, so treat the files as secrets. For
-disaster recovery, rely on your managed Postgres provider's own automated backups / point-in-time
-recovery as the primary path; this feature is a convenient second line.
+This is a logical export — **not** a physical `pg_dump` (Vercel's serverless runtime has no `pg_dump`
+and tight time/memory limits). Every snapshot contains all data, **including password hashes**, so
+treat the files as secrets. For disaster recovery, use your managed Postgres provider's
+point-in-time restore first (Neon: restore the branch to a moment before the incident); these
+backups are the second line.
+
+Backups made from schema version 2 contain every table except the backup history itself. Version 1
+files (made before Roles & Permissions / Task Templates) lack permission sets, role permissions and
+task templates. If backups are encrypted, keep `BACKUP_ENCRYPTION_KEY` somewhere safe outside
+Vercel: without it an encrypted backup cannot be restored.
+
+### Restoring a backup
+
+`prisma/restore-backup.ts` loads a backup file into an **empty, freshly migrated** database. It
+refuses any database that already has users, clients, projects or tasks, so it cannot overwrite live
+data. It checks the file's checksum first and runs as a single transaction. If the app's database is
+lost, the Backups page is gone with it: download the file from Vercel → Storage → Blob → `backups/`.
+
+```powershell
+$env:DATABASE_URL = "<URL of the new, empty database>"
+npx prisma migrate deploy
+$env:BACKUP_ENCRYPTION_KEY = "<key>"   # only for an encrypted (.enc) file
+npx tsx prisma/restore-backup.ts <file> --target=<host>/<database> --dry-run
+npx tsx prisma/restore-backup.ts <file> --target=<host>/<database>
+Remove-Item Env:DATABASE_URL, Env:BACKUP_ENCRYPTION_KEY
+```
+
+`--target` must match `DATABASE_URL`. `--dry-run` does the whole restore and rolls it back. A version
+1 file taken while people were working may contain rows pointing at rows it never captured: the
+script lists them, and `--fix-orphans` restores without them. Rehearse once on a scratch database so
+the procedure is known before it is needed.
 
 ## First-run data
 
