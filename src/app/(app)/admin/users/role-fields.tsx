@@ -21,7 +21,14 @@ const ROLE_OPTIONS = [
 // Cross-cutting roles, like Admin — not tied to any cluster or pod.
 const UNSCOPED_ROLES = ["ADMIN", "ACCOUNTANT"];
 
-export function RoleFields({ clusters }: { clusters: ClusterWithPods[] }) {
+export function RoleFields({
+  clusters,
+  roleIncludes,
+}: {
+  clusters: ClusterWithPods[];
+  /** Optional one-line summary per role of what it grants (from Admin → Roles & Permissions). */
+  roleIncludes?: Record<string, string>;
+}) {
   const [role, setRole] = useState("CONTRIBUTOR");
   const [clusterId, setClusterId] = useState<string>("");
 
@@ -51,6 +58,16 @@ export function RoleFields({ clusters }: { clusters: ClusterWithPods[] }) {
             </option>
           ))}
         </Select>
+        {roleIncludes?.[role] && (
+          <p className="text-xs text-gs-gray">
+            {role === "ACCOUNT_CLIENT_SERVICES" && !clusterId
+              ? "With no cluster, this user is a Dependency Tracker coordinator and gets none of the role's permissions."
+              : roleIncludes[role]}{" "}
+            <a href="/admin/permission-sets" target="_blank" rel="noreferrer" className="text-gs-red hover:underline">
+              Roles &amp; Permissions
+            </a>
+          </p>
+        )}
       </div>
 
       {needsCluster && (

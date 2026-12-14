@@ -13,6 +13,11 @@ import {
   canViewHoursReport,
   canViewReports,
   canSearch,
+  canManageContentTypes,
+  canManageBugTracking,
+  canManageContentBody,
+  canManageSprintWorkflow,
+  canManageTaskTemplates,
 } from "@/lib/permissions";
 
 export type NavItem = {
@@ -112,16 +117,22 @@ export function getNavItems(
     items.push({ label: "Clients", href: "/clients" });
   }
 
-  if (isAdmin(user)) {
-    items.push({ label: "Users & Roles", href: "/admin/users", section: "Admin" });
-    items.push({ label: "Permission Sets", href: "/admin/permission-sets", section: "Admin" });
-    items.push({ label: "Industries", href: "/admin/industries", section: "Admin" });
-    items.push({ label: "Content Types", href: "/admin/content-types", section: "Admin" });
-    items.push({ label: "Bug Tracking", href: "/admin/bug-tracking", section: "Admin" });
-    items.push({ label: "Content Body", href: "/admin/content-body", section: "Admin" });
-    items.push({ label: "Sprint Workflow", href: "/admin/sprint-workflow", section: "Admin" });
-    items.push({ label: "Backups", href: "/admin/backups", section: "Admin" });
+  // Admin pages. Task Templates and the four discipline settings pages can also be granted to
+  // non-Admins (role or Permission Set), so each shows to whoever passes its own gate — under
+  // "Settings" for them.
+  const admin = isAdmin(user);
+  const section = admin ? "Admin" : "Settings";
+  if (admin) {
+    items.push({ label: "Users & Roles", href: "/admin/users", section });
+    items.push({ label: "Roles & Permissions", href: "/admin/permission-sets", section });
+    items.push({ label: "Industries", href: "/admin/industries", section });
   }
+  if (canManageTaskTemplates(user)) items.push({ label: "Task Templates", href: "/admin/task-templates", section });
+  if (canManageContentTypes(user)) items.push({ label: "Content Types", href: "/admin/content-types", section });
+  if (canManageBugTracking(user)) items.push({ label: "Bug Tracking", href: "/admin/bug-tracking", section });
+  if (canManageContentBody(user)) items.push({ label: "Content Body", href: "/admin/content-body", section });
+  if (canManageSprintWorkflow(user)) items.push({ label: "Sprint Workflow", href: "/admin/sprint-workflow", section });
+  if (admin) items.push({ label: "Backups", href: "/admin/backups", section });
 
   return items;
 }
