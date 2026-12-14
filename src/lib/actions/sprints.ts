@@ -4,9 +4,10 @@ import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
-import { canAssignTaskToSprint, canManageSprints } from "@/lib/permissions";
+import { canAssignTaskToSprint, canCreateTaskInGroup, canManageSprints } from "@/lib/permissions";
 import type { SprintStatus } from "@/generated/prisma/client";
 import { runAction } from "@/lib/run-action";
+import { applyTemplates, loadTemplateGroup, notifyTemplateTasksAdded, type TemplateGroup } from "@/lib/task-template-apply";
 
 // Sprint management (PRD 8.14). All actions gate on canManageSprints — Lead of a Sprint-enabled
 // group on the project, its Cluster Head, or Admin. A Sprint is project-scoped; its dates are set
@@ -90,15 +91,36 @@ export async function createSprint(projectId: string, formData: FormData) {
   });
   if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? "Invalid input.");
 
-  const sprint = await prisma.sprint.create({
-    data: {
-      projectId,
-      name: parsed.data.name,
-      startDate: new Date(parsed.data.startDate),
-      endDate: new Date(parsed.data.endDate),
-      createdById: user.id,
-    },
+  // Templates picked in the same form (optional): one team's group, checked BEFORE anything is written, with the
+  // same gate as "+ Add from templates" (may create tasks for others in this project).
+  const templateIds = Array.from(new Set(formData.getAll("templateId").map(String).filter(Boolean)));
+  let templateGroup: TemplateGroup | null = null;
+  if (templateIds.length > 0) {
+    templateGroup = await loadTemplateGroup(String(formData.get("templateGroupId") ?? ""));
+    if (!templateGroup || templateGroup.projectId !== projectId) throw new Error("Those templates' team isn't on this project.");
+    if (!templateGroup.podId || !templateGroup.pod?.sprintWorkflowEnabled) throw new Error("Sprints aren't switched on for that team.");
+    if (!canCreateTaskInGroup(user, templateGroup.project)) {
+      throw new Error("You don't have permission to add tasks from templates on this project.");
+    }
+  }
+
+  // The sprint and its template tasks together: if the templates can't be added, no half-made sprint is left.
+  const { sprint, fromTemplates } = await prisma.$transaction(async (tx) => {
+    const sprint = await tx.sprint.create({
+      data: {
+        projectId,
+        name: parsed.data.name,
+        startDate: new Date(parsed.data.startDate),
+        endDate: new Date(parsed.data.endDate),
+        createdById: user.id,
+      },
+    });
+    const fromTemplates = templateGroup
+      ? await applyTemplates(tx, { user, group: templateGroup, sprintId: sprint.id, dueDate: sprint.endDate, templateIds })
+      : null;
+    return { sprint, fromTemplates };
   });
+  if (templateGroup && fromTemplates) await notifyTemplateTasksAdded(user, templateGroup, fromTemplates.created, true);
 
   // Optionally put existing tasks straight into the new sprint ("add to new").
   const taskIds = Array.from(new Set(formData.getAll("taskId").map(String).filter(Boolean)));
@@ -106,8 +128,21 @@ export async function createSprint(projectId: string, formData: FormData) {
 
   revalidatePath(`/projects/${projectId}`);
   revalidatePath("/sprints");
-  return { ok: true as const, added, sprintId: sprint.id, notice: skippedNotice(skipped) };
+  const notice = [templatesNotice(fromTemplates), skippedNotice(skipped)].filter(Boolean).join(" ") || undefined;
+  return { ok: true as const, added, sprintId: sprint.id, notice };
   });
+}
+
+/** "Added 12 tasks from templates and moved 2 existing ones in." for a sprint created with templates. */
+function templatesNotice(r: { created: number; moved: number; skipped: number } | null) {
+  if (!r) return undefined;
+  const s = (n: number) => (n === 1 ? "" : "s");
+  const parts = [
+    r.created > 0 ? `added ${r.created} task${s(r.created)} from templates` : "",
+    r.moved > 0 ? `moved ${r.moved} existing task${s(r.moved)} in` : "",
+  ].filter(Boolean);
+  const text = parts.join(" and ");
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}.${r.skipped > 0 ? ` ${r.skipped} template${s(r.skipped)} skipped (already open and not yours to move).` : ""}`;
 }
 
 const updateSchema = z

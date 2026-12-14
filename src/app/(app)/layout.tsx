@@ -35,7 +35,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     getSprintProjectIds(user),
     // Bug-tracking teams this user is part of — drives the Bugs menu item.
     getBugAccess(user),
-    // Open urgent tasks in this user's scope — drives the Urgent menu item and its count badge.
+    // Open urgent tasks in this user's scope — drives the Urgent menu item and its count badge. Always 0 except for
+    // the Social Media Cluster Head, the one role with the Urgent list (canSeeUrgentTasks).
     countUrgentTasks(user),
   ]);
 

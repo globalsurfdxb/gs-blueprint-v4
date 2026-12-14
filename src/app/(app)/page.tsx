@@ -172,8 +172,10 @@ function SprintProgressSection({ data }: { data: SprintProgressData }) {
 }
 
 /** Open urgent tasks in the viewer's scope — the same list (and count) as the sidebar's Urgent item and the
- * Urgent page. Always rendered, so its "all clear" state shows too. */
-function UrgentSection({ tasks }: { tasks: UrgentTask[] }) {
+ * Urgent page. Only for the role that has the Urgent list (null = not shown; see canSeeUrgentTasks); for that role
+ * it always renders, so its "all clear" state shows too. */
+function UrgentSection({ tasks }: { tasks: UrgentTask[] | null }) {
+  if (!tasks) return null;
   return (
     <SectionCard id="urgent-tasks" title="Urgent Tasks" href="/urgent" count={tasks.length} className="mt-8">
       <UrgentTaskTable tasks={tasks} emptyText="No urgent tasks right now." />
@@ -189,7 +191,7 @@ function LeadDashboard({
   user,
 }: {
   data: LeadDashboardData;
-  urgentTasks: UrgentTask[];
+  urgentTasks: UrgentTask[] | null;
   sprintProgress: SprintProgressData;
   bugData: BugDashboardData;
   user: { name: string; location: string };
@@ -209,7 +211,7 @@ function LeadDashboard({
   }
 
   const overdueN = data.overdueTasks.length;
-  const urgentN = urgentTasks.length;
+  const urgentN = urgentTasks?.length ?? 0;
   const needsAction = urgentN + data.reviewCount + data.unassignedCount + overdueN + data.flaggedCount;
 
   return (
@@ -390,7 +392,7 @@ export default async function DashboardPage() {
 
   const overdueN = data.overdueTasks.length;
   const dueTodayN = data.dueTodayTasks.length;
-  const urgentN = urgentTasks.length;
+  const urgentN = urgentTasks?.length ?? 0;
   const allClear = urgentN === 0 && overdueN === 0 && dueTodayN === 0;
 
   return (

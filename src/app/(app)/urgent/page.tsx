@@ -6,15 +6,17 @@ import { SectionCard } from "@/components/dashboard-ui";
 import { UrgentTaskTable } from "@/components/urgent-task-table";
 
 /**
- * Urgent — every open task marked Urgent that this person should be watching: their own, their team's (a
- * Lead's groups) and, for Admin / Cluster Heads, everything in their dashboard scope. Reached from the
- * sidebar's "Urgent" item (which shows the same count) and from the dashboards' Urgent card.
+ * Urgent — every open task marked Urgent that the Social Media Cluster Head (Ashna) should be watching: the urgent
+ * requests she raised from the Content Calendar, and everything Urgent in her dashboard scope. Only that role has it
+ * (see canSeeUrgentTasks); anyone else is sent to the dashboard. Reached from the sidebar's "Urgent" item (which shows
+ * the same count) and from the dashboard's Urgent card.
  */
 export default async function UrgentTasksPage() {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
 
   const tasks = await getUrgentTasks(user);
+  if (!tasks) redirect("/");
   const mine = tasks.filter((t) => t.assignedToMe);
   const others = tasks.filter((t) => !t.assignedToMe);
   const overdue = tasks.filter((t) => t.daysLate !== null && t.daysLate > 0).length;

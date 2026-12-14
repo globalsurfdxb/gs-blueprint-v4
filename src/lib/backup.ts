@@ -3,6 +3,8 @@ import crypto from "node:crypto";
 import { put, del, get } from "@vercel/blob";
 import { prisma } from "@/lib/prisma";
 import { blobStorageReady } from "@/lib/bug-image-upload";
+import { decryptBackup, encryptBackup } from "@/lib/backup-crypto";
+import type { Prisma } from "@/generated/prisma/client";
 
 // Admin-triggered database backup (PRD — Admin operations). A backup is a LOGICAL snapshot: every
 // table read out and serialized to one JSON document. Two delivery paths share this module:
@@ -10,11 +12,14 @@ import { blobStorageReady } from "@/lib/bug-image-upload";
 //   2. Store    — the same JSON uploaded to Vercel Blob (private; AES-256-GCM encrypted at rest
 //                 when BACKUP_ENCRYPTION_KEY is set), with a history row in the `backups` table.
 //
-// This is NOT a physical pg_dump and NOT a drop-in restore — Vercel's serverless runtime has no
-// pg_dump binary and tight time/memory limits. Treat it as a portable export for safety and
-// migration; the managed Postgres provider's own automated backups stay the primary DR path.
+// This is NOT a physical pg_dump — Vercel's serverless runtime has no pg_dump binary and tight
+// time/memory limits. A file is restored into an EMPTY, freshly migrated database with
+// prisma/restore-backup.ts (run by hand, never from the app). The managed Postgres provider's own
+// automated backups / point-in-time restore stay the primary DR path.
 
-export const BACKUP_SCHEMA_VERSION = 1;
+// 2: adds rolePermissions, accessRoles, accessRolePermissions, userAccessRoles and taskTemplates, read from one
+// consistent snapshot. Version 1 files lack those five tables; the restore script handles both.
+export const BACKUP_SCHEMA_VERSION = 2;
 
 // Serialize BigInt safely. Prisma Decimal (maxAllocatedHours, capacityHoursPerWeek) and Date both
 // already serialize via their own toJSON (Decimal → string, Date → ISO), so only BigInt needs help.
@@ -22,96 +27,64 @@ function replacer(_key: string, value: unknown) {
   return typeof value === "bigint" ? value.toString() : value;
 }
 
-/**
- * Read every table in one shot. Order is parent-before-child so the JSON is also usable by a
- * future importer that must insert rows without tripping foreign keys. `Backup` itself is
- * deliberately excluded — a backup doesn't need to contain the list of past backups.
- */
-async function readAllTables() {
-  const [
-    users,
-    clusters,
-    pods,
-    userRoles,
-    userRolePods,
-    industries,
-    serviceTypes,
-    contentTypes,
-    clients,
-    projects,
-    projectPages,
-    projectMembers,
-    milestones,
-    monthlyBriefs,
-    bugSprints,
-    sprints,
-    projectAttachments,
-    taskGroups,
-    tasks,
-    taskStatusEvents,
-    bugImages,
-    timeLogs,
-    comments,
-    taskAttachments,
-    notifications,
-    studioTickets,
-  ] = await Promise.all([
-    prisma.user.findMany(),
-    prisma.cluster.findMany(),
-    prisma.pod.findMany(),
-    prisma.userRole.findMany(),
-    prisma.userRolePod.findMany(),
-    prisma.industry.findMany(),
-    prisma.serviceType.findMany(),
-    prisma.contentType.findMany(),
-    prisma.client.findMany(),
-    prisma.project.findMany(),
-    prisma.projectPage.findMany(),
-    prisma.projectMember.findMany(),
-    prisma.milestone.findMany(),
-    prisma.monthlyBrief.findMany(),
-    prisma.bugSprint.findMany(),
-    prisma.sprint.findMany(),
-    prisma.projectAttachment.findMany(),
-    prisma.taskGroup.findMany(),
-    prisma.task.findMany(),
-    prisma.taskStatusEvent.findMany(),
-    prisma.bugImage.findMany(),
-    prisma.timeLog.findMany(),
-    prisma.comment.findMany(),
-    prisma.taskAttachment.findMany(),
-    prisma.notification.findMany(),
-    prisma.studioTicket.findMany(),
-  ]);
+type TableReader = { key: string; read: () => Prisma.PrismaPromise<unknown[]> };
 
-  return {
-    users,
-    clusters,
-    pods,
-    userRoles,
-    userRolePods,
-    industries,
-    serviceTypes,
-    contentTypes,
-    clients,
-    projects,
-    projectPages,
-    projectMembers,
-    milestones,
-    monthlyBriefs,
-    bugSprints,
-    sprints,
-    projectAttachments,
-    taskGroups,
-    tasks,
-    taskStatusEvents,
-    bugImages,
-    timeLogs,
-    comments,
-    taskAttachments,
-    notifications,
-    studioTickets,
-  };
+/**
+ * Every table in a snapshot, in parent-before-child order, so the file can be restored without tripping foreign
+ * keys (see prisma/restore-backup.ts). Keyed by EVERY model in the schema: the `satisfies` below fails the build
+ * when a model is added and not listed here, so a new table can't silently go missing from backups — five did
+ * before schema version 2. `key` is the table's name in the backup file; never rename one, or older files stop
+ * matching.
+ */
+const TABLES = {
+  User: { key: "users", read: () => prisma.user.findMany() },
+  RolePermission: { key: "rolePermissions", read: () => prisma.rolePermission.findMany() },
+  AccessRole: { key: "accessRoles", read: () => prisma.accessRole.findMany() },
+  AccessRolePermission: { key: "accessRolePermissions", read: () => prisma.accessRolePermission.findMany() },
+  UserAccessRole: { key: "userAccessRoles", read: () => prisma.userAccessRole.findMany() },
+  Cluster: { key: "clusters", read: () => prisma.cluster.findMany() },
+  Pod: { key: "pods", read: () => prisma.pod.findMany() },
+  TaskTemplate: { key: "taskTemplates", read: () => prisma.taskTemplate.findMany() },
+  UserRole: { key: "userRoles", read: () => prisma.userRole.findMany() },
+  UserRolePod: { key: "userRolePods", read: () => prisma.userRolePod.findMany() },
+  Industry: { key: "industries", read: () => prisma.industry.findMany() },
+  ServiceType: { key: "serviceTypes", read: () => prisma.serviceType.findMany() },
+  ContentType: { key: "contentTypes", read: () => prisma.contentType.findMany() },
+  Client: { key: "clients", read: () => prisma.client.findMany() },
+  Project: { key: "projects", read: () => prisma.project.findMany() },
+  ProjectPage: { key: "projectPages", read: () => prisma.projectPage.findMany() },
+  ProjectMember: { key: "projectMembers", read: () => prisma.projectMember.findMany() },
+  Milestone: { key: "milestones", read: () => prisma.milestone.findMany() },
+  MonthlyBrief: { key: "monthlyBriefs", read: () => prisma.monthlyBrief.findMany() },
+  BugSprint: { key: "bugSprints", read: () => prisma.bugSprint.findMany() },
+  Sprint: { key: "sprints", read: () => prisma.sprint.findMany() },
+  ProjectAttachment: { key: "projectAttachments", read: () => prisma.projectAttachment.findMany() },
+  TaskGroup: { key: "taskGroups", read: () => prisma.taskGroup.findMany() },
+  Task: { key: "tasks", read: () => prisma.task.findMany() },
+  TaskStatusEvent: { key: "taskStatusEvents", read: () => prisma.taskStatusEvent.findMany() },
+  BugImage: { key: "bugImages", read: () => prisma.bugImage.findMany() },
+  TimeLog: { key: "timeLogs", read: () => prisma.timeLog.findMany() },
+  Comment: { key: "comments", read: () => prisma.comment.findMany() },
+  TaskAttachment: { key: "taskAttachments", read: () => prisma.taskAttachment.findMany() },
+  Notification: { key: "notifications", read: () => prisma.notification.findMany() },
+  StudioTicket: { key: "studioTickets", read: () => prisma.studioTicket.findMany() },
+  // Deliberately left out: a backup doesn't need to contain the list of past backups.
+  Backup: null,
+} satisfies Record<Prisma.ModelName, TableReader | null>;
+
+/**
+ * Read every table from ONE consistent snapshot (a Repeatable Read transaction). Read in parallel without one, a
+ * row written mid-backup could be captured without the row it points to (a comment on a task that wasn't read
+ * yet), and that file would then fail to restore.
+ */
+async function readAllTables(): Promise<Record<string, unknown[]>> {
+  const all: (TableReader | null)[] = Object.values(TABLES);
+  const readers = all.filter((t): t is TableReader => t !== null);
+  const rows = await prisma.$transaction(
+    readers.map((t) => t.read()),
+    { isolationLevel: "RepeatableRead" },
+  );
+  return Object.fromEntries(readers.map((t, i) => [t.key, rows[i]]));
 }
 
 export type BackupMeta = {
@@ -158,29 +131,15 @@ export function backupEncryptionReady() {
   return !!process.env.BACKUP_ENCRYPTION_KEY;
 }
 
-/** Derive a 32-byte AES key from the configured passphrase, so any string value works as the key. */
-function encryptionKey(): Buffer {
+// The format lives in backup-crypto.ts, shared with the restore script (prisma/restore-backup.ts).
+function configuredKey(): string {
   const secret = process.env.BACKUP_ENCRYPTION_KEY;
   if (!secret) throw new Error("BACKUP_ENCRYPTION_KEY is not set.");
-  return crypto.createHash("sha256").update(secret).digest();
+  return secret;
 }
 
-// Layout of an encrypted blob: [ 12-byte IV | 16-byte GCM auth tag | ciphertext ].
-function encrypt(plaintext: Buffer): Buffer {
-  const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv("aes-256-gcm", encryptionKey(), iv);
-  const enc = Buffer.concat([cipher.update(plaintext), cipher.final()]);
-  return Buffer.concat([iv, cipher.getAuthTag(), enc]);
-}
-
-function decrypt(buf: Buffer): Buffer {
-  const iv = buf.subarray(0, 12);
-  const tag = buf.subarray(12, 28);
-  const data = buf.subarray(28);
-  const decipher = crypto.createDecipheriv("aes-256-gcm", encryptionKey(), iv);
-  decipher.setAuthTag(tag);
-  return Buffer.concat([decipher.update(data), decipher.final()]);
-}
+const encrypt = (plaintext: Buffer) => encryptBackup(plaintext, configuredKey());
+const decrypt = (buf: Buffer) => decryptBackup(buf, configuredKey());
 
 // ---------- Stored copy (Vercel Blob) ----------
 

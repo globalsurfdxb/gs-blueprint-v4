@@ -5,7 +5,8 @@ import { getCurrentUser } from "@/lib/auth";
 import { canAssignTaskToSprint, canCreateTaskInGroup, canManageSprints, canSelfCreateInGroup } from "@/lib/permissions";
 import { runAction } from "@/lib/run-action";
 import { statusLabel } from "@/lib/bug";
-import { sprintTemplateTeams, type SprintTemplateTeam } from "@/lib/task-templates";
+import type { SprintTemplateTeam } from "@/lib/task-templates";
+import { templateTeamsForProject } from "@/lib/task-template-apply";
 
 // Data for an expanded sprint on the Sprints page: its tasks, the existing tasks that could be added to it,
 // whether the viewer may create a task in it, and which teams' templates they can add from. Loaded when the row is opened so the page itself stays light. Authority
@@ -79,25 +80,12 @@ export async function getSprintPanel(sprintId: string) {
         ? sprintGroups.length > 0
         : sprintGroups.some((g) => canSelfCreateInGroup(user, g)));
 
-    // Template buttons: same gate as the board and addTasksFromCatalog — someone who may create tasks for others
-    // (a Contributor's self-create right doesn't cover bulk-adding), on an open sprint, for teams that have templates.
-    const sprintPodIds = [...new Set(sprintGroups.map((g) => g.podId).filter((id): id is string => !!id))];
-    const catalogPodIds =
-      sprint.status === "COMPLETED" || sprintPodIds.length === 0 || !canCreateTaskInGroup(user, project)
-        ? new Set<string>()
-        : new Set(
-            (
-              await prisma.taskTemplate.findMany({
-                where: { active: true, podId: { in: sprintPodIds } },
-                select: { podId: true },
-                distinct: ["podId"],
-              })
-            ).map((t) => t.podId),
-          );
+    // Template button: same teams and gate as the board (see templateTeamsForProject); none on a completed sprint.
+    const templateGroups = sprint.status === "COMPLETED" ? [] : await templateTeamsForProject(user, project);
 
     return {
       canCreateTask,
-      templateGroups: sprintTemplateTeams(sprintGroups, catalogPodIds),
+      templateGroups,
       tasks: inSprint.map((t) => ({
         id: t.id,
         name: t.name,

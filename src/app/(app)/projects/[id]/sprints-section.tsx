@@ -7,7 +7,7 @@ import { SprintProgress } from "@/components/sprint-progress";
 import { KanbanBoard, type ViewTask } from "@/components/task-views";
 import { TaskDrawerProvider, useTaskDrawer } from "@/components/task-drawer";
 import type { SprintCounts } from "@/lib/sprint-dashboard";
-import { SprintTemplatesButton } from "./catalog-button";
+import { NewSprintTemplates, SprintTemplatesButton } from "./catalog-button";
 import type { SprintTemplateTeam } from "@/lib/task-templates";
 
 /** A team on this project whose Task Templates can go straight into a sprint. */
@@ -414,23 +414,29 @@ function SprintPanel({
   );
 }
 
-/** The "+ New Sprint" form. Existing tasks can be ticked in the same step, so a new sprint can be
+/** The "+ New Sprint" form. Templates and existing tasks can be ticked in the same step, so a new sprint is
  * created already holding the work that belongs in it. */
 function NewSprintForm({
   candidates,
+  templateGroups,
   action,
   onDone,
 }: {
   candidates: SprintCandidate[];
+  templateGroups: SprintTemplateGroup[];
   action: (formData: FormData) => void;
   onDone: () => void;
 }) {
   const [withTasks, setWithTasks] = useState(false);
-  const submit = (n: number) => (
-    <SubmitButton pendingLabel="Creating…" className="btn btn-dark btn-sm">
-      {n > 0 ? `Create sprint & add ${n} ${n === 1 ? "task" : "tasks"}` : "Create Sprint"}
-    </SubmitButton>
-  );
+  const [templateCount, setTemplateCount] = useState(0);
+  const submit = (taskCount: number) => {
+    const n = taskCount + templateCount;
+    return (
+      <SubmitButton pendingLabel="Creating…" className="btn btn-dark btn-sm">
+        {n > 0 ? `Create sprint & add ${n} ${n === 1 ? "task" : "tasks"}` : "Create Sprint"}
+      </SubmitButton>
+    );
+  };
 
   return (
     <ActionForm
@@ -453,6 +459,8 @@ function NewSprintForm({
           <DateInput name="endDate" required className="field field-sm" />
         </div>
       </div>
+
+      <NewSprintTemplates teams={templateGroups} onCountChange={setTemplateCount} />
 
       {candidates.length > 0 && withTasks ? (
         <div className="flex flex-col gap-2">
@@ -549,7 +557,12 @@ export function SprintsSection({
       </div>
 
       {canManage && creating && (
-        <NewSprintForm candidates={candidates} action={createAction} onDone={() => setCreating(false)} />
+        <NewSprintForm
+          candidates={candidates}
+          templateGroups={templateGroups}
+          action={createAction}
+          onDone={() => setCreating(false)}
+        />
       )}
 
       {sprints.length === 0 ? (

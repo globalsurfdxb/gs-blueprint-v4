@@ -69,8 +69,9 @@ export function getNavItems(
     items.push({ label: "Dashboard", href: "/" });
   }
 
-  // Urgent: shown near the top, with a live count, whenever this person has open urgent tasks in scope
-  // (see lib/urgent-tasks.ts) — the same "appears when relevant" pattern as Sprints and Bugs.
+  // Urgent: shown near the top, with a live count, whenever this person has open urgent tasks in scope — only ever
+  // the Social Media Cluster Head (see canSeeUrgentTasks in lib/urgent-tasks.ts). Same "appears when relevant"
+  // pattern as Sprints and Bugs.
   if (opts.urgentCount && opts.urgentCount > 0) {
     items.push({ label: "Urgent", href: "/urgent", badge: opts.urgentCount });
   }

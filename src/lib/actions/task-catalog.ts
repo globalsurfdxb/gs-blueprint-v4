@@ -3,12 +3,19 @@
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
-import { getCurrentUser, type CurrentUser } from "@/lib/auth";
-import { canAssignTaskToSprint, canCreateTaskInGroup, type ProjectWithGroups } from "@/lib/permissions";
-import { notifyUsers } from "@/lib/notifications";
+import { getCurrentUser } from "@/lib/auth";
+import { canCreateTaskInGroup } from "@/lib/permissions";
 import { runAction } from "@/lib/run-action";
-import type { Prisma, TaskTemplateFrequency } from "@/generated/prisma/client";
-import { FREQUENCY_LABEL, templateTaskDescription } from "@/lib/task-templates";
+import type { TaskTemplateFrequency } from "@/generated/prisma/client";
+import { FREQUENCY_LABEL, type SprintTemplateTeam } from "@/lib/task-templates";
+import {
+  applyTemplates,
+  canMoveIntoSprint,
+  loadTemplateGroup,
+  notifyTemplateTasksAdded,
+  openTemplateTasksInGroup,
+  templateTeamsForProject,
+} from "@/lib/task-template-apply";
 
 // "+ Add from templates" (began as the SEO Task Catalog, v1.30). Each team (pod) keeps its own Task
 // Templates (Settings → Task Templates); an authorized creator picks from the group's team templates to
@@ -44,37 +51,6 @@ export type CatalogExistingTask = {
   canMove: boolean;
 };
 
-/** Open tasks in this group that were made from a catalog entry. A completed one doesn't count, so recurring work
- * (monthly, quarterly, …) can be added again once the previous round is done. */
-async function openTemplateTasksInGroup(groupId: string, db: Prisma.TransactionClient = prisma) {
-  return db.task.findMany({
-    where: { groupId, sourceTemplateId: { not: null }, status: { not: "COMPLETED" } },
-    select: {
-      id: true,
-      sourceTemplateId: true,
-      parentTaskId: true,
-      assignedToId: true,
-      createdById: true,
-      sprintId: true,
-      sprint: { select: { name: true, status: true } },
-    },
-    orderBy: { createdAt: "asc" },
-  });
-}
-type OpenTemplateTask = Awaited<ReturnType<typeof openTemplateTasksInGroup>>[number];
-
-/** Whether this person may move an open template task into a sprint (see CatalogExistingTask.canMove). The caller
- * checks that the group's team has Sprint Workflow on. */
-function canMoveIntoSprint(
-  user: CurrentUser,
-  project: ProjectWithGroups,
-  sprintEnabledGroups: { leadUserId: string }[],
-  task: OpenTemplateTask,
-) {
-  if (task.parentTaskId !== null || task.sprint?.status === "COMPLETED") return false;
-  return canAssignTaskToSprint(user, project, sprintEnabledGroups, task);
-}
-
 export type CatalogOptions = {
   groupId: string;
   groupName: string;
@@ -95,16 +71,7 @@ export async function getCatalogOptions(groupId: string) {
     const user = await getCurrentUser();
     if (!user) throw new Error("Your session has expired. Please sign in again.");
 
-    const group = await prisma.taskGroup.findUnique({
-      where: { id: groupId },
-      include: {
-        lead: { select: { name: true } },
-        pod: { select: { name: true, sprintWorkflowEnabled: true } },
-        project: {
-          include: { taskGroups: { include: { pod: { select: { name: true, sprintWorkflowEnabled: true } } } } },
-        },
-      },
-    });
+    const group = await loadTemplateGroup(groupId);
     if (!group) throw new Error("This Task Group no longer exists.");
     if (!group.podId) throw new Error("This Task Group has no team, so it has no task templates.");
     if (!canCreateTaskInGroup(user, group.project)) {
@@ -192,15 +159,7 @@ export async function addTasksFromCatalog(input: {
     const parsed = addSchema.safeParse(input);
     if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? "Invalid input.");
 
-    const group = await prisma.taskGroup.findUnique({
-      where: { id: parsed.data.groupId },
-      include: {
-        pod: { select: { name: true, sprintWorkflowEnabled: true } },
-        project: {
-          include: { taskGroups: { include: { pod: { select: { name: true, sprintWorkflowEnabled: true } } } } },
-        },
-      },
-    });
+    const group = await loadTemplateGroup(parsed.data.groupId);
     if (!group) throw new Error("This Task Group no longer exists.");
     if (!group.podId) throw new Error("This Task Group has no team, so it has no task templates.");
     if (!canCreateTaskInGroup(user, group.project)) {
@@ -222,12 +181,6 @@ export async function addTasksFromCatalog(input: {
       sprintEnd = sprint.endDate;
     }
 
-    // Only templates from THIS group's team, and only active (not hidden) ones.
-    const requested = await prisma.taskTemplate.findMany({
-      where: { id: { in: parsed.data.templateIds }, podId: group.podId, active: true },
-    });
-    if (requested.length === 0) throw new Error("None of the selected templates are available any more. Reload and try again.");
-
     // Due date: the sprint's end, or a week out when there's no sprint. The Lead can adjust per task.
     const dueDate =
       sprintEnd ??
@@ -236,79 +189,28 @@ export async function addTasksFromCatalog(input: {
         return new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate() + 7));
       })();
 
-    // Never duplicate work already open in this group. The picker marks those entries, but it can be stale (someone
-    // else may have added them since it opened), so the check is repeated here — under a lock on the group's row, so
-    // two catalog adds to the same group run one after the other and the second sees what the first created.
-    // With a sprint chosen, an entry that is already open here is MOVED into the sprint instead (same rule as
-    // "+ Add existing tasks"); without one it is skipped.
-    const sprintEnabledGroups = group.project.taskGroups.filter((g) => g.pod?.sprintWorkflowEnabled);
-    const { created, moved, skipped } = await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT "id" FROM "task_groups" WHERE "id" = ${group.id} FOR UPDATE`;
-      const openTasks = await openTemplateTasksInGroup(group.id, tx);
-      const openTemplateIds = new Set(openTasks.map((t) => t.sourceTemplateId!));
-      const requestedIds = new Set(requested.map((t) => t.id));
-      const toCreate = requested.filter((t) => !openTemplateIds.has(t.id));
-      const toMove = sprintId
-        ? openTasks.filter(
-            (t) =>
-              requestedIds.has(t.sourceTemplateId!) &&
-              t.sprintId !== sprintId &&
-              canMoveIntoSprint(user, group.project, sprintEnabledGroups, t),
-          )
-        : [];
-      if (toCreate.length === 0 && toMove.length === 0) {
-        throw new Error(
-          sprintId
-            ? requested.length === 1
-              ? "That task is already in this sprint, or you can't move it."
-              : "The selected tasks are already in this sprint, or you can't move them."
-            : requested.length === 1
-              ? "That task is already open in this group."
-              : "All of the selected tasks are already open in this group.",
-        );
-      }
-      if (toMove.length > 0) {
-        await tx.task.updateMany({
-          where: { id: { in: toMove.map((t) => t.id) }, status: { not: "COMPLETED" } },
-          data: { sprintId },
-        });
-      }
-      if (toCreate.length > 0) {
-        await tx.task.createMany({
-          data: toCreate.map((t) => ({
-            projectId: group.projectId,
-            groupId: group.id,
-            name: t.name,
-            description: templateTaskDescription(t),
-            priority: t.priority,
-            dueDate,
-            assignedToId: t.assignToLead ? group.leadUserId : null,
-            sprintId,
-            sourceTemplateId: t.id,
-            createdById: user.id,
-          })),
-        });
-      }
-      const movedTemplates = new Set(toMove.map((t) => t.sourceTemplateId!)).size;
-      return {
-        created: toCreate.length,
-        moved: toMove.length,
-        skipped: requested.length - toCreate.length - movedTemplates,
-      };
-    });
-
-    // One summary notification to the group's Lead for newly created work (unless they're the one who added it).
-    // Moving an existing task into a sprint doesn't notify — same as "+ Add existing tasks".
-    if (created > 0 && group.leadUserId !== user.id) {
-      await notifyUsers([group.leadUserId], {
-        type: "TASK_ASSIGNED",
-        message: `${user.name} added ${created} ${group.pod?.name ?? ""} task${created === 1 ? "" : "s"} from templates to your group${sprintId ? " (in a sprint)" : ""}.`,
-        relatedProjectId: group.projectId,
-      });
-    }
+    const { created, moved, skipped } = await prisma.$transaction((tx) =>
+      applyTemplates(tx, { user, group, sprintId, dueDate, templateIds: parsed.data.templateIds }),
+    );
+    await notifyTemplateTasksAdded(user, group, created, !!sprintId);
 
     revalidatePath(`/projects/${group.projectId}`);
     if (sprintId) revalidatePath("/sprints");
     return { ok: true as const, created, moved, skipped };
+  });
+}
+
+/** The teams whose templates can go straight into a new sprint on this project — for the "New sprint" form on the
+ * Sprints page, which loads them when a project is chosen. Empty for anyone who may not bulk-add templates. */
+export async function getSprintTemplateTeams(projectId: string) {
+  return runAction(async (): Promise<SprintTemplateTeam[]> => {
+    const user = await getCurrentUser();
+    if (!user) throw new Error("Your session has expired. Please sign in again.");
+    const project = await prisma.project.findUnique({
+      where: { id: projectId },
+      include: { taskGroups: { include: { pod: { select: { name: true, sprintWorkflowEnabled: true } } } } },
+    });
+    if (!project || project.archivedAt) throw new Error("This project is not available.");
+    return templateTeamsForProject(user, project);
   });
 }
