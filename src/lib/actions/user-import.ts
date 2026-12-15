@@ -112,11 +112,15 @@ export async function importUsers(_prev: UserImportState, formData: FormData): P
   if (rows.length === 0) return { fatal: "No user rows found in the file." };
   if (rows.length > MAX_ROWS) return { fatal: `Too many rows (${rows.length}); import at most ${MAX_ROWS} at a time.` };
 
-  const [clusters, existingUsers] = await Promise.all([
+  const [clusters, existingUsers, customRoles] = await Promise.all([
     prisma.cluster.findMany({ include: { pods: true } }),
     prisma.user.findMany({ select: { email: true } }),
+    prisma.customRole.findMany({ select: { id: true, name: true, baseRole: true } }),
   ]);
   const clusterByName = new Map(clusters.map((c) => [norm(c.name), c]));
+  // A custom role is matched by name, like a built-in one; its row then follows its base role's cluster/pod rules.
+  // A built-in role's name always wins (custom role names can't repeat one).
+  const customRoleByNorm = new Map(customRoles.map((c) => [norm(c.name), c]));
   const existingEmails = new Set(existingUsers.map((u) => u.email.toLowerCase()));
 
   const emailSchema = z.string().email();
@@ -129,6 +133,7 @@ export async function importUsers(_prev: UserImportState, formData: FormData): P
     location: "DUBAI" | "INDIA";
     isActive: boolean;
     role: RoleValue;
+    customRoleId: string | null;
     clusterId: string | null;
     podId: string | null;
     restrictedPodIds: string[];
@@ -162,8 +167,13 @@ export async function importUsers(_prev: UserImportState, formData: FormData): P
     const location = locationKey === "dubai" ? "DUBAI" : locationKey === "india" ? "INDIA" : null;
     if (!location) problems.push("Location must be Dubai or India.");
 
-    const role = ROLE_BY_NORM.get(norm(cells.role));
-    if (!role) problems.push(`Role must be one of: ${ROLE_VALUES.map((r) => ROLE_LABELS[r]).join(", ")}.`);
+    const builtinRole = ROLE_BY_NORM.get(norm(cells.role));
+    const customRole = builtinRole ? undefined : customRoleByNorm.get(norm(cells.role));
+    const role: RoleValue | undefined = builtinRole ?? customRole?.baseRole;
+    if (!role) {
+      const names = [...ROLE_VALUES.map((r) => ROLE_LABELS[r]), ...customRoles.map((c) => c.name)];
+      problems.push(`Role must be one of: ${names.join(", ")}.`);
+    }
 
     const statusKey = norm(cells.status ?? "");
     if (statusKey && statusKey !== "active" && statusKey !== "inactive") problems.push("Status must be Active or Inactive.");
@@ -181,9 +191,9 @@ export async function importUsers(_prev: UserImportState, formData: FormData): P
       if (clusterName && !cluster) problems.push(`Unknown cluster "${clusterName}".`);
 
       if (isUnscopedRole(role)) {
-        if (clusterName) problems.push(`${ROLE_LABELS[role]} can't be scoped to a cluster; leave Cluster blank.`);
+        if (clusterName) problems.push(`${customRole?.name ?? ROLE_LABELS[role]} can't be scoped to a cluster; leave Cluster blank.`);
       } else if (!clusterName && !clusterIsOptional(role)) {
-        problems.push(`A cluster is required for ${ROLE_LABELS[role]}.`);
+        problems.push(`A cluster is required for ${customRole?.name ?? ROLE_LABELS[role]}.`);
       } else if (cluster) {
         clusterId = cluster.id;
       }
@@ -225,6 +235,7 @@ export async function importUsers(_prev: UserImportState, formData: FormData): P
       location,
       isActive: statusKey !== "inactive",
       role,
+      customRoleId: customRole?.id ?? null,
       clusterId,
       podId,
       restrictedPodIds,
@@ -253,6 +264,7 @@ export async function importUsers(_prev: UserImportState, formData: FormData): P
             roles: {
               create: {
                 role: u.role,
+                customRoleId: u.customRoleId,
                 clusterId: u.clusterId,
                 podId: u.podId,
                 ...(u.restrictedPodIds.length > 0

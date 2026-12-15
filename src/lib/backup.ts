@@ -19,7 +19,9 @@ import type { Prisma } from "@/generated/prisma/client";
 
 // 2: adds rolePermissions, accessRoles, accessRolePermissions, userAccessRoles and taskTemplates, read from one
 // consistent snapshot. Version 1 files lack those five tables; the restore script handles both.
-export const BACKUP_SCHEMA_VERSION = 2;
+// 3: adds customRoles, customRolePermissions, roleAccessRoles (and userRoles.customRoleId) and taskTemplateItems
+//    (task templates became a name with sub-tasks; the restore script converts older files' flat templates).
+export const BACKUP_SCHEMA_VERSION = 3;
 
 // Serialize BigInt safely. Prisma Decimal (maxAllocatedHours, capacityHoursPerWeek) and Date both
 // already serialize via their own toJSON (Decimal → string, Date → ISO), so only BigInt needs help.
@@ -42,9 +44,13 @@ const TABLES = {
   AccessRole: { key: "accessRoles", read: () => prisma.accessRole.findMany() },
   AccessRolePermission: { key: "accessRolePermissions", read: () => prisma.accessRolePermission.findMany() },
   UserAccessRole: { key: "userAccessRoles", read: () => prisma.userAccessRole.findMany() },
+  CustomRole: { key: "customRoles", read: () => prisma.customRole.findMany() },
+  CustomRolePermission: { key: "customRolePermissions", read: () => prisma.customRolePermission.findMany() },
+  RoleAccessRole: { key: "roleAccessRoles", read: () => prisma.roleAccessRole.findMany() },
   Cluster: { key: "clusters", read: () => prisma.cluster.findMany() },
   Pod: { key: "pods", read: () => prisma.pod.findMany() },
   TaskTemplate: { key: "taskTemplates", read: () => prisma.taskTemplate.findMany() },
+  TaskTemplateItem: { key: "taskTemplateItems", read: () => prisma.taskTemplateItem.findMany() },
   UserRole: { key: "userRoles", read: () => prisma.userRole.findMany() },
   UserRolePod: { key: "userRolePods", read: () => prisma.userRolePod.findMany() },
   Industry: { key: "industries", read: () => prisma.industry.findMany() },

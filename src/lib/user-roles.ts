@@ -21,6 +21,37 @@ export const ROLE_LABELS: Record<RoleValue, string> = {
   ACCOUNTANT: "Accountant",
 };
 
+export function isRoleValue(value: string): value is RoleValue {
+  return (ROLE_VALUES as readonly string[]).includes(value);
+}
+
+/**
+ * The name to show for someone's role: a custom role's own name (e.g. "QA Tester"), otherwise the
+ * built-in role's label. Use this everywhere a role is displayed, never ROLE_LABELS[r.role] alone, or a
+ * custom role shows up as the role it is based on.
+ */
+export function roleLabel(r: { role: string; customRole?: { name: string } | null }): string {
+  return r.customRole?.name ?? ROLE_LABELS[r.role as RoleValue] ?? r.role;
+}
+
+// A role picker's option value: a built-in role is its enum value ("LEAD"); a custom role is
+// "custom:<id>". Shared by the user forms, the server actions that read them, and the Users filter.
+export const CUSTOM_ROLE_PREFIX = "custom:";
+
+export function customRoleOption(id: string) {
+  return `${CUSTOM_ROLE_PREFIX}${id}`;
+}
+
+export type RoleChoice = { kind: "builtin"; role: RoleValue } | { kind: "custom"; id: string };
+
+export function parseRoleChoice(value: string): RoleChoice | null {
+  if (value.startsWith(CUSTOM_ROLE_PREFIX)) {
+    const id = value.slice(CUSTOM_ROLE_PREFIX.length);
+    return id ? { kind: "custom", id } : null;
+  }
+  return isRoleValue(value) ? { kind: "builtin", role: value } : null;
+}
+
 // Cross-cutting roles, like Admin — not tied to any cluster or pod.
 const UNSCOPED_ROLES: readonly string[] = ["ADMIN", "ACCOUNTANT"];
 

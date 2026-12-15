@@ -7,10 +7,10 @@ import { PageHeader } from "@/components/page-header";
 import { TemplatesEditor, type EditorTemplate } from "./templates-editor";
 
 /**
- * Settings → Task Templates: each team (pod) keeps its own standard tasks. Admin manages every team;
- * anyone else with "Manage Task Templates" (Leads and Cluster Heads by default) manages the team(s)
- * their role covers. The templates are used from "+ Add from templates" on a project's task group
- * and on a sprint's board.
+ * Settings → Task Templates: each team (pod) keeps its own templates — a sprint name and its sub-tasks. Admin
+ * manages every team; anyone else with "Manage Task Templates" (Leads and Cluster Heads by default) manages the
+ * team(s) their role covers. The templates are used from "+ Add from templates" on a project's task group and on a
+ * sprint's board: each becomes a task with its sub-tasks, assigned to the group's Lead.
  */
 export default async function TaskTemplatesPage({ searchParams }: { searchParams: Promise<{ team?: string }> }) {
   const user = await getCurrentUser();
@@ -36,7 +36,8 @@ export default async function TaskTemplatesPage({ searchParams }: { searchParams
     }),
     prisma.taskTemplate.findMany({
       where: { podId: selected.id },
-      orderBy: [{ category: "asc" }, { sortOrder: "asc" }, { name: "asc" }, { id: "asc" }],
+      orderBy: [{ sortOrder: "asc" }, { name: "asc" }, { id: "asc" }],
+      include: { items: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }], select: { name: true } } },
     }),
   ]);
   const usage = templates.length
@@ -51,13 +52,8 @@ export default async function TaskTemplatesPage({ searchParams }: { searchParams
 
   const editorTemplates: EditorTemplate[] = templates.map((t) => ({
     id: t.id,
-    category: t.category,
     name: t.name,
-    frequency: t.frequency,
-    priority: t.priority,
-    defaultOwnerLabel: t.defaultOwnerLabel,
-    assignToLead: t.assignToLead,
-    instructions: t.instructions,
+    items: t.items.map((i) => i.name),
     active: t.active,
     usedCount: usedBy.get(t.id) ?? 0,
   }));
@@ -76,8 +72,9 @@ export default async function TaskTemplatesPage({ searchParams }: { searchParams
         title="Task Templates"
         description={
           <>
-            Each team&apos;s standard tasks. On a project, “+ Add from templates” on the team&apos;s task group
-            creates the picked tasks in one go, and a sprint&apos;s board adds them straight into that sprint.
+            Each team&apos;s standard sprints of work. On a project, “+ Add from templates” turns each picked template
+            into a task with its sub-tasks, assigned to the group&apos;s Lead; a sprint&apos;s board adds them straight
+            into that sprint.
           </>
         }
       />

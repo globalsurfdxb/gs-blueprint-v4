@@ -1,9 +1,13 @@
-// Base roles as Admin → Roles & Permissions shows them.
+// Roles as Admin → Roles & Permissions shows them: the six built-in roles plus any custom role an
+// Admin adds.
 //
 // Each role has two halves:
-//   1. Account-wide permissions (catalog.ts keys) — editable per role, stored in role_permissions.
+//   1. Account-wide permissions (catalog.ts keys) — editable per role. Built-in roles store them in
+//      role_permissions; a custom role in custom_role_permissions.
 //   2. Team/cluster authority — what the role may do inside its own cluster, team or tasks. That is
 //      relational and stays in permissions.ts; ROLE_AUTHORITY below only DESCRIBES it, read-only.
+//      A custom role has no authority of its own: it takes its built-in base role's, because a user
+//      holding it has UserRole.role = that base role.
 //
 // Pure data + pure functions — safe to import from client components.
 
@@ -18,6 +22,38 @@ export const EDITABLE_ROLES = ROLE_VALUES.filter((r): r is EditableRole => r !==
 export function isEditableRole(value: string): value is EditableRole {
   return (EDITABLE_ROLES as readonly string[]).includes(value);
 }
+
+/** A custom role can be based on any built-in role except Admin (which already holds everything). */
+export const CUSTOM_ROLE_BASES = EDITABLE_ROLES;
+
+/** Built-in roles in the URL: /admin/roles/cluster-head. Custom roles use their id. */
+export function roleSlug(role: RoleValue) {
+  return role.toLowerCase().replace(/_/g, "-");
+}
+
+export function roleFromSlug(slug: string): RoleValue | null {
+  return ROLE_VALUES.find((r) => roleSlug(r) === slug) ?? null;
+}
+
+/** One line per built-in role: who it is for. Shown in the role list and the "Based on" picker. */
+export const ROLE_SUMMARY: Record<RoleValue, string> = {
+  ADMIN: "Full access to everything, agency-wide.",
+  CLUSTER_HEAD: "Oversees every project and team in one cluster.",
+  LEAD: "Runs their own team's Task Groups, assigns and reviews work.",
+  ACCOUNT_CLIENT_SERVICES: "Oversees a cluster's projects for the client; can be a Dependency Tracker.",
+  CONTRIBUTOR: "Works on the tasks assigned to them.",
+  ACCOUNTANT: "Client and project intake; not tied to a cluster or team.",
+};
+
+/** Where a role sits: what the user page asks for when someone is given it. */
+export const ROLE_SCOPE: Record<RoleValue, string> = {
+  ADMIN: "Agency-wide",
+  CLUSTER_HEAD: "One cluster (optionally limited to some pods)",
+  LEAD: "One cluster, optionally one team",
+  ACCOUNT_CLIENT_SERVICES: "One cluster, or none (Dependency Tracker coordinator)",
+  CONTRIBUTOR: "One cluster, optionally one team",
+  ACCOUNTANT: "Agency-wide",
+};
 
 /**
  * Each role's original permissions — the rows the migrations insert, and what "Restore" puts back.
@@ -83,17 +119,64 @@ export function roleTakesPermissions(role: { role: string; clusterId: string | n
   return true;
 }
 
+type RoleAssignment = {
+  role: string;
+  clusterId: string | null;
+  customRoleId?: string | null;
+  /** Present when the user holds a custom role: its permissions replace the base role's. */
+  customRole?: { permissions: { permission: string }[] } | null;
+};
+
+/** A Permission Set switched on for a role (role_access_roles), with the set's permission keys. */
+export type RoleSetLink = {
+  role: string | null;
+  customRoleId: string | null;
+  accessRoleId: string;
+  name: string;
+  permissions: string[];
+};
+
+/** The Permission Sets switched on for the role this assignment holds. A built-in role's sets apply only
+ * to people on the built-in role itself; a custom role has its own (like its own permissions). */
+export function setLinksOfAssignment(
+  assignment: { role: string; customRoleId?: string | null },
+  links: RoleSetLink[],
+): RoleSetLink[] {
+  return assignment.customRoleId
+    ? links.filter((l) => l.customRoleId === assignment.customRoleId)
+    : links.filter((l) => l.customRoleId === null && l.role === assignment.role);
+}
+
 /**
- * Everything a user holds: the permissions their base role grants (from the role_permissions rows)
- * plus those of every assigned Permission Set. Unknown keys (one removed from the catalog) are
+ * The account-wide permissions one role assignment gives: a custom role's own permissions, otherwise
+ * the built-in role's role_permissions rows, plus the permissions of every Permission Set switched on
+ * for that role. None for Admin (isAdmin passes every check) or a cluster-less Account/Client Services
+ * user — for custom roles based on ACS too.
+ */
+export function permissionsOfAssignment(
+  assignment: RoleAssignment,
+  rolePermissionRows: { role: string; permission: string }[],
+  roleSetLinks: RoleSetLink[] = [],
+): string[] {
+  if (!roleTakesPermissions(assignment)) return [];
+  const own = assignment.customRole
+    ? assignment.customRole.permissions.map((p) => p.permission)
+    : rolePermissionRows.filter((row) => row.role === assignment.role).map((row) => row.permission);
+  const fromSets = setLinksOfAssignment(assignment, roleSetLinks).flatMap((l) => l.permissions);
+  return [...new Set([...own, ...fromSets])];
+}
+
+/**
+ * Everything a user holds: the permissions their role grants (its own and its Permission Sets) plus those
+ * of every Permission Set assigned to them personally. Unknown keys (one removed from the catalog) are
  * dropped. Used by getCurrentUser — the one place a user's permissions are worked out.
  */
 export function resolvePermissions(
-  roles: { role: string; clusterId: string | null }[],
+  roles: RoleAssignment[],
   rolePermissionRows: { role: string; permission: string }[],
+  roleSetLinks: RoleSetLink[],
   setPermissions: string[],
 ): PermissionKey[] {
-  const roleNames = new Set(roles.filter(roleTakesPermissions).map((r) => r.role));
-  const fromRoles = rolePermissionRows.filter((row) => roleNames.has(row.role)).map((row) => row.permission);
+  const fromRoles = roles.flatMap((r) => permissionsOfAssignment(r, rolePermissionRows, roleSetLinks));
   return [...new Set([...fromRoles, ...setPermissions])].filter(isPermissionKey);
 }

@@ -2,7 +2,7 @@ import "server-only";
 import type { Task } from "@/generated/prisma/client";
 import { loadUsersForAccessChecks, type CurrentUser } from "@/lib/auth";
 import { canViewTask, type ProjectWithGroups } from "@/lib/permissions";
-import { ROLE_LABELS, type RoleValue } from "@/lib/user-roles";
+import { roleLabel } from "@/lib/user-roles";
 import { mapMentionTokens, mentionedIds, mentionToken, type MentionCandidate } from "@/lib/mention-format";
 
 // Who can be @mentioned in a task's comments, and the server-side check of every mention before a comment is saved.
@@ -13,7 +13,7 @@ import { mapMentionTokens, mentionedIds, mentionToken, type MentionCandidate } f
 function describe(user: CurrentUser): string {
   const role = user.roles[0];
   if (!role) return "";
-  const label = ROLE_LABELS[role.role as RoleValue] ?? role.role;
+  const label = roleLabel(role);
   const where = role.pod?.name ?? role.cluster?.name;
   return where ? `${label} · ${where}` : label;
 }

@@ -6,8 +6,6 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { canCreateTaskInGroup } from "@/lib/permissions";
 import { runAction } from "@/lib/run-action";
-import type { TaskTemplateFrequency } from "@/generated/prisma/client";
-import { FREQUENCY_LABEL, type SprintTemplateTeam } from "@/lib/task-templates";
 import {
   applyTemplates,
   canMoveIntoSprint,
@@ -18,22 +16,17 @@ import {
 } from "@/lib/task-template-apply";
 
 // "+ Add from templates" (began as the SEO Task Catalog, v1.30). Each team (pod) keeps its own Task
-// Templates (Settings → Task Templates); an authorized creator picks from the group's team templates to
-// bulk-create real Tasks into a project's Task Group, optionally straight into a Sprint. Creation
+// Templates (Settings → Task Templates); an authorized creator picks from the group's team templates, and each
+// picked one becomes a real Task with its sub-tasks in a project's Task Group, optionally straight into a Sprint. Creation
 // authority is the SAME gate as any other task creation (canCreateTaskInGroup) — this never widens who
 // may create work, it just saves typing.
 
 export type CatalogTemplate = {
   id: string;
-  category: string;
+  /** The main task's name (shown as the sprint name). */
   name: string;
-  frequency: TaskTemplateFrequency;
-  frequencyLabel: string;
-  defaultOwnerLabel: string | null;
-  /** A task made from it goes straight to the group's Lead. */
-  assignToLead: boolean;
-  instructions: string | null;
-  priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
+  /** Its sub-tasks, in order. */
+  items: string[];
   /** The group already has an open (not Completed) task from this catalog entry, so it can't be created again yet. */
   alreadyAdded: boolean;
   /** Those open tasks (normally one) and where they sit. When the picker targets a sprint, the ones the viewer may
@@ -81,7 +74,8 @@ export async function getCatalogOptions(groupId: string) {
     const [templates, openTasks] = await Promise.all([
       prisma.taskTemplate.findMany({
         where: { podId: group.podId, active: true },
-        orderBy: [{ category: "asc" }, { sortOrder: "asc" }],
+        orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+        include: { items: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }], select: { name: true } } },
       }),
       openTemplateTasksInGroup(group.id),
     ]);
@@ -116,14 +110,8 @@ export async function getCatalogOptions(groupId: string) {
       sprintWorkflowEnabled,
       templates: templates.map((t) => ({
         id: t.id,
-        category: t.category,
         name: t.name,
-        frequency: t.frequency,
-        frequencyLabel: FREQUENCY_LABEL[t.frequency],
-        defaultOwnerLabel: t.defaultOwnerLabel,
-        assignToLead: t.assignToLead,
-        instructions: t.instructions,
-        priority: t.priority,
+        items: t.items.map((i) => i.name),
         alreadyAdded: existingByTemplate.has(t.id),
         existing: existingByTemplate.get(t.id) ?? [],
       })),
@@ -135,17 +123,15 @@ export async function getCatalogOptions(groupId: string) {
 const addSchema = z.object({
   groupId: z.string().min(1),
   sprintId: z.string().nullish(),
-  templateIds: z.array(z.string().min(1)).min(1, "Pick at least one task."),
+  templateIds: z.array(z.string().min(1)).min(1, "Pick at least one template."),
 });
 
 /**
- * Bulk-create tasks from catalog entries into a group (optionally straight into a Sprint). Each
- * created task is an ordinary Task — status New, priority from the template, due on the sprint's end
- * date (or a week out when there's no sprint), assigned to the group's Lead only when the template
- * says so (assignToLead; everything else is left for the Lead to allocate), with the template's
- * instructions as its description. Fully independent of the template afterwards (source_template_id
- * is traceability only). With a sprint chosen, an entry that already has an open task in this group
- * moves that task into the sprint rather than creating a second one.
+ * Add templates to a group (optionally straight into a Sprint): each becomes an ordinary Task named after the
+ * template with its items as sub-tasks — status New, due on the sprint's end date (or a week out when there's no
+ * sprint), all assigned to the group's Lead to hand out. Fully independent of the template afterwards
+ * (source_template_id is traceability only). With a sprint chosen, a template that already has an open task in
+ * this group moves that task into the sprint rather than creating a second one. See applyTemplates.
  */
 export async function addTasksFromCatalog(input: {
   groupId: string;
@@ -189,28 +175,72 @@ export async function addTasksFromCatalog(input: {
         return new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate() + 7));
       })();
 
-    const { created, moved, skipped } = await prisma.$transaction((tx) =>
+    const { created, subtasks, moved, skipped } = await prisma.$transaction((tx) =>
       applyTemplates(tx, { user, group, sprintId, dueDate, templateIds: parsed.data.templateIds }),
     );
     await notifyTemplateTasksAdded(user, group, created, !!sprintId);
 
     revalidatePath(`/projects/${group.projectId}`);
     if (sprintId) revalidatePath("/sprints");
-    return { ok: true as const, created, moved, skipped };
+    return { ok: true as const, created, subtasks, moved, skipped, leadName: group.lead.name };
   });
 }
 
-/** The teams whose templates can go straight into a new sprint on this project — for the "New sprint" form on the
- * Sprints page, which loads them when a project is chosen. Empty for anyone who may not bulk-add templates. */
-export async function getSprintTemplateTeams(projectId: string) {
-  return runAction(async (): Promise<SprintTemplateTeam[]> => {
+/** A template offered as a new sprint's name: its team's group (where the tasks go), the team and Lead to show, and
+ * the sub-tasks that become the sprint's tasks. */
+export type SprintTemplateSuggestion = {
+  templateId: string;
+  name: string;
+  items: string[];
+  groupId: string;
+  team: string;
+  leadName: string;
+};
+
+/** The templates a "New sprint" form suggests as the sprint's name on this project: the active templates of every
+ * Sprint-enabled team the person may bulk-add for (same teams as the sprint board's "+ Add from templates"), in each
+ * team's order. Empty for anyone who may not, who then just types a name. */
+export async function getSprintTemplateSuggestions(projectId: string) {
+  return runAction(async (): Promise<SprintTemplateSuggestion[]> => {
     const user = await getCurrentUser();
     if (!user) throw new Error("Your session has expired. Please sign in again.");
     const project = await prisma.project.findUnique({
       where: { id: projectId },
-      include: { taskGroups: { include: { pod: { select: { name: true, sprintWorkflowEnabled: true } } } } },
+      include: {
+        taskGroups: {
+          include: { pod: { select: { name: true, sprintWorkflowEnabled: true } }, lead: { select: { name: true } } },
+        },
+      },
     });
     if (!project || project.archivedAt) throw new Error("This project is not available.");
-    return templateTeamsForProject(user, project);
+    const teams = await templateTeamsForProject(user, project);
+    if (teams.length === 0) return [];
+
+    const groups = new Map(project.taskGroups.map((g) => [g.id, g]));
+    const podIds = [...new Set(teams.map((t) => groups.get(t.groupId)?.podId).filter((id): id is string => !!id))];
+    const templates = await prisma.taskTemplate.findMany({
+      where: { active: true, podId: { in: podIds } },
+      orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+      select: {
+        id: true,
+        name: true,
+        podId: true,
+        items: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }], select: { name: true } },
+      },
+    });
+    return teams.flatMap((team) => {
+      const group = groups.get(team.groupId);
+      if (!group) return [];
+      return templates
+        .filter((t) => t.podId === group.podId)
+        .map((t) => ({
+          templateId: t.id,
+          name: t.name,
+          items: t.items.map((i) => i.name),
+          groupId: group.id,
+          team: team.team,
+          leadName: group.lead.name,
+        }));
+    });
   });
 }

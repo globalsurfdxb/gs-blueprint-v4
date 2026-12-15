@@ -125,7 +125,7 @@ export function getNavItems(
   const section = admin ? "Admin" : "Settings";
   if (admin) {
     items.push({ label: "Users & Roles", href: "/admin/users", section });
-    items.push({ label: "Roles & Permissions", href: "/admin/permission-sets", section });
+    items.push({ label: "Roles & Permissions", href: "/admin/roles", section });
     items.push({ label: "Industries", href: "/admin/industries", section });
   }
   if (canManageTaskTemplates(user)) items.push({ label: "Task Templates", href: "/admin/task-templates", section });

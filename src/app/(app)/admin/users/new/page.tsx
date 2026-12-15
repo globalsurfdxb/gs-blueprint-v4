@@ -8,7 +8,8 @@ import { RoleFields } from "../role-fields";
 import { PageHeader } from "@/components/page-header";
 import { Select } from "@/components/select";
 import { labelsFor } from "@/lib/access/catalog";
-import { ROLE_VALUES } from "@/lib/user-roles";
+import { loadRoleGrants } from "@/lib/access/role-grants";
+import { ROLE_LABELS, ROLE_VALUES, customRoleOption } from "@/lib/user-roles";
 
 export default async function NewUserPage() {
   const currentUser = await getCurrentUser();
@@ -16,7 +17,7 @@ export default async function NewUserPage() {
     redirect("/");
   }
 
-  const [clusters, permissionSets, rolePermissionRows] = await Promise.all([
+  const [clusters, permissionSets, { rolePermissionRows, roleSetLinks }, customRoles] = await Promise.all([
     prisma.cluster.findMany({
       include: { pods: true },
       orderBy: { name: "asc" },
@@ -25,17 +26,41 @@ export default async function NewUserPage() {
       orderBy: { name: "asc" },
       select: { id: true, name: true, permissions: { select: { permission: true } } },
     }),
-    prisma.rolePermission.findMany({ select: { role: true, permission: true } }),
+    loadRoleGrants(),
+    prisma.customRole.findMany({
+      orderBy: { name: "asc" },
+      select: { id: true, name: true, baseRole: true, permissions: { select: { permission: true } } },
+    }),
   ]);
 
-  // "Includes: …" under the Role select, so the admin sees what the chosen role grants before saving.
-  const roleIncludes = Object.fromEntries(
-    ROLE_VALUES.map((role) => {
-      if (role === "ADMIN") return [role, "Every permission."];
-      const labels = labelsFor(rolePermissionRows.filter((r) => r.role === role).map((r) => r.permission));
-      return [role, labels.length > 0 ? `Includes: ${labels.join(", ")}.` : "No account-wide permissions."];
-    }),
-  );
+  // "Includes: …" under the Role select, so the admin sees what the chosen role grants before saving. Keyed by the
+  // picker's value ("LEAD", or "custom:<id>" for a custom role). Counts the Permission Sets switched on for the role.
+  const includes = (keys: string[], links: typeof roleSetLinks) => {
+    const labels = labelsFor([...new Set([...keys, ...links.flatMap((l) => l.permissions)])]);
+    const sets = links.map((l) => l.name);
+    const via = sets.length > 0 ? ` With the ${sets.join(", ")} permission set${sets.length > 1 ? "s" : ""}.` : "";
+    return labels.length > 0 ? `Includes: ${labels.join(", ")}.${via}` : "No account-wide permissions.";
+  };
+  const roleIncludes = Object.fromEntries([
+    ...ROLE_VALUES.map((role) =>
+      role === "ADMIN"
+        ? [role, "Every permission."]
+        : [
+            role,
+            includes(
+              rolePermissionRows.filter((r) => r.role === role).map((r) => r.permission),
+              roleSetLinks.filter((l) => l.customRoleId === null && l.role === role),
+            ),
+          ],
+    ),
+    ...customRoles.map((c) => [
+      customRoleOption(c.id),
+      `Works like ${ROLE_LABELS[c.baseRole]}. ${includes(
+        c.permissions.map((p) => p.permission),
+        roleSetLinks.filter((l) => l.customRoleId === c.id),
+      )}`,
+    ]),
+  ]);
 
   return (
     <div className="page-sm">
@@ -91,17 +116,22 @@ export default async function NewUserPage() {
           </Select>
         </div>
 
-        <RoleFields clusters={clusters} roleIncludes={roleIncludes} />
+        <RoleFields
+          clusters={clusters}
+          customRoles={customRoles.map((c) => ({ id: c.id, name: c.name, baseRole: c.baseRole }))}
+          roleIncludes={roleIncludes}
+        />
 
         <fieldset className="flex flex-col gap-2 rounded-md border border-gs-gray/15 p-4">
           <legend className="px-1 text-sm font-medium">Permission Sets (optional)</legend>
           <p className="text-xs text-gs-gray">
-            Extra permissions on top of the role. You can change these later on the user&apos;s page.
+            Extra permissions for this person only, on top of the role. Sets everyone with a role should have are
+            switched on from the role&apos;s page instead. You can change these later on the user&apos;s page.
           </p>
           {permissionSets.length === 0 ? (
             <p className="text-xs text-gs-gray">
               None yet. Create them in{" "}
-              <a href="/admin/permission-sets" target="_blank" rel="noreferrer" className="text-gs-red hover:underline">
+              <a href="/admin/roles/permission-sets" target="_blank" rel="noreferrer" className="text-gs-red hover:underline">
                 Admin → Roles &amp; Permissions
               </a>
               .

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Select } from "@/components/select";
+import { RoleSelect, baseRoleOf, type CustomRoleOption } from "./role-select";
 
 type ClusterWithPods = {
   id: string;
@@ -9,61 +10,43 @@ type ClusterWithPods = {
   pods: { id: string; name: string }[];
 };
 
-const ROLE_OPTIONS = [
-  { value: "ADMIN", label: "Admin" },
-  { value: "CLUSTER_HEAD", label: "Cluster Head" },
-  { value: "LEAD", label: "Lead" },
-  { value: "ACCOUNT_CLIENT_SERVICES", label: "Account/Client Services" },
-  { value: "CONTRIBUTOR", label: "Contributor" },
-  { value: "ACCOUNTANT", label: "Accountant" },
-];
-
 // Cross-cutting roles, like Admin — not tied to any cluster or pod.
 const UNSCOPED_ROLES = ["ADMIN", "ACCOUNTANT"];
 
 export function RoleFields({
   clusters,
+  customRoles = [],
   roleIncludes,
 }: {
   clusters: ClusterWithPods[];
-  /** Optional one-line summary per role of what it grants (from Admin → Roles & Permissions). */
+  customRoles?: CustomRoleOption[];
+  /** Optional one-line summary per role (keyed by picker value) of what it grants (from Admin → Roles & Permissions). */
   roleIncludes?: Record<string, string>;
 }) {
   const [role, setRole] = useState("CONTRIBUTOR");
   const [clusterId, setClusterId] = useState<string>("");
 
+  // A custom role asks for exactly what the built-in role it is based on asks for.
+  const base = baseRoleOf(role, customRoles);
   const selectedCluster = clusters.find((c) => c.id === clusterId);
-  const needsCluster = !UNSCOPED_ROLES.includes(role);
+  const needsCluster = !UNSCOPED_ROLES.includes(base);
   // ACS may be cluster-less (PRD v1.26): a view-only coordinator (Dependency Tracker) with no
   // cluster oversight. The cluster is therefore optional for ACS, still required for the rest.
-  const clusterOptional = role === "ACCOUNT_CLIENT_SERVICES";
-  const canHavePod = role === "LEAD" || role === "CONTRIBUTOR";
-  const isClusterHead = role === "CLUSTER_HEAD";
+  const clusterOptional = base === "ACCOUNT_CLIENT_SERVICES";
+  const canHavePod = base === "LEAD" || base === "CONTRIBUTOR";
+  const isClusterHead = base === "CLUSTER_HEAD";
 
   return (
     <div className="flex flex-col gap-4 rounded-md border border-gs-gray/15 bg-gs-light p-4">
       <div className="flex flex-col gap-1.5">
         <label htmlFor="role" className="text-sm font-medium">Role</label>
-        <Select
-          id="role"
-          name="role"
-          value={role}
-          required
-          onChange={(e) => setRole(e.target.value)}
-          className="field"
-        >
-          {ROLE_OPTIONS.map((r) => (
-            <option key={r.value} value={r.value}>
-              {r.label}
-            </option>
-          ))}
-        </Select>
+        <RoleSelect id="role" value={role} onChange={setRole} customRoles={customRoles} className="field" />
         {roleIncludes?.[role] && (
           <p className="text-xs text-gs-gray">
-            {role === "ACCOUNT_CLIENT_SERVICES" && !clusterId
+            {clusterOptional && !clusterId
               ? "With no cluster, this user is a Dependency Tracker coordinator and gets none of the role's permissions."
               : roleIncludes[role]}{" "}
-            <a href="/admin/permission-sets" target="_blank" rel="noreferrer" className="text-gs-red hover:underline">
+            <a href="/admin/roles" target="_blank" rel="noreferrer" className="text-gs-red hover:underline">
               Roles &amp; Permissions
             </a>
           </p>

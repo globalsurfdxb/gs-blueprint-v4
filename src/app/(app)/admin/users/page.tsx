@@ -7,8 +7,10 @@ import { PageHeader } from "@/components/page-header";
 import { Pagination, pageWindow, PAGE_SIZE } from "@/components/pagination";
 import { AutoFilterForm } from "@/components/auto-filter-form";
 import { Select } from "@/components/select";
-import { ROLE_LABELS, ROLE_VALUES } from "@/lib/user-roles";
+import { ROLE_LABELS, ROLE_VALUES, customRoleOption, roleLabel } from "@/lib/user-roles";
 import { hasUserFilters, parseUserFilters, userFilterQuery, userFilterWhere } from "@/lib/user-filters";
+import { roleTakesPermissions, setLinksOfAssignment } from "@/lib/access/roles";
+import { loadRoleGrants } from "@/lib/access/role-grants";
 
 // A route handler (file download), not a page — a plain <a>, not <Link>, so the browser downloads it.
 const EXPORT_HREF = "/admin/users/export";
@@ -28,12 +30,14 @@ export default async function UsersPage({
   const sp = await searchParams;
   const parsed = parseUserFilters(sp);
 
-  const [clusters, permissionSets] = await Promise.all([
+  const [clusters, permissionSets, customRoles, { roleSetLinks }] = await Promise.all([
     prisma.cluster.findMany({
       orderBy: { name: "asc" },
       select: { id: true, name: true, pods: { orderBy: { name: "asc" }, select: { id: true, name: true } } },
     }),
     prisma.accessRole.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }),
+    prisma.customRole.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }),
+    loadRoleGrants(),
   ]);
 
   // Team choices follow the chosen cluster. A team left over from a different cluster is dropped,
@@ -46,14 +50,14 @@ export default async function UsersPage({
       : clusters.flatMap((c) => c.pods.map((p) => ({ id: p.id, label: `${p.name} · ${c.name}` })));
   const filters = { ...parsed, pod: podOptions.some((p) => p.id === parsed.pod) ? parsed.pod : "" };
   const anyFilter = hasUserFilters(filters);
-  const where = userFilterWhere(filters);
+  const where = userFilterWhere(filters, roleSetLinks);
 
   const [allCount, matchCount] = await Promise.all([prisma.user.count(), prisma.user.count({ where })]);
   const pg = pageWindow(matchCount, typeof sp.page === "string" ? sp.page : undefined);
   const users = await prisma.user.findMany({
     where,
     include: {
-      roles: { include: { cluster: true, pod: true } },
+      roles: { include: { cluster: true, pod: true, customRole: { select: { name: true } } } },
       accessRoleGrants: { select: { accessRole: { select: { id: true, name: true } } } },
     },
     orderBy: { name: "asc" },
@@ -136,9 +140,24 @@ export default async function UsersPage({
             <label htmlFor="role" className={LABEL}>Role</label>
             <Select id="role" name="role" defaultValue={filters.role} className="field field-sm w-full">
               <option value="">All roles</option>
-              {ROLE_VALUES.map((r) => (
-                <option key={r} value={r}>{ROLE_LABELS[r]}</option>
-              ))}
+              {customRoles.length === 0 ? (
+                ROLE_VALUES.map((r) => (
+                  <option key={r} value={r}>{ROLE_LABELS[r]}</option>
+                ))
+              ) : (
+                <>
+                  <optgroup label="Built-in roles">
+                    {ROLE_VALUES.map((r) => (
+                      <option key={r} value={r}>{ROLE_LABELS[r]}</option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="Custom roles">
+                    {customRoles.map((c) => (
+                      <option key={c.id} value={customRoleOption(c.id)}>{c.name}</option>
+                    ))}
+                  </optgroup>
+                </>
+              )}
             </Select>
           </div>
           <div className="flex min-w-0 flex-col gap-1.5">
@@ -242,7 +261,7 @@ export default async function UsersPage({
                           key={r.id}
                           className="rounded-full bg-gs-light px-2 py-0.5 text-xs text-gs-black"
                         >
-                          {ROLE_LABELS[r.role]}
+                          {roleLabel(r)}
                           {r.cluster ? ` · ${r.cluster.name}` : ""}
                           {r.pod ? ` · ${r.pod.name}` : ""}
                         </span>
@@ -250,20 +269,35 @@ export default async function UsersPage({
                     </div>
                   </td>
                   <td className="px-4 py-3">
-                    {u.accessRoleGrants.length === 0 ? (
-                      <span className="text-gs-gray/60">—</span>
-                    ) : (
-                      <div className="flex flex-wrap gap-1">
-                        {u.accessRoleGrants.map((g) => (
-                          <span
-                            key={g.accessRole.id}
-                            className="rounded-full border border-gs-gray/20 px-2 py-0.5 text-xs text-gs-gray"
-                          >
-                            {g.accessRole.name}
-                          </span>
-                        ))}
-                      </div>
-                    )}
+                    {(() => {
+                      // Sets switched on for the role come first (tinted, "via role"), then the person's own.
+                      const direct = new Set(u.accessRoleGrants.map((g) => g.accessRole.id));
+                      const viaRole = u.roles
+                        .flatMap((r) => (roleTakesPermissions(r) ? setLinksOfAssignment(r, roleSetLinks) : []))
+                        .filter((l) => !direct.has(l.accessRoleId));
+                      if (viaRole.length === 0 && direct.size === 0) return <span className="text-gs-gray/60">—</span>;
+                      return (
+                        <div className="flex flex-wrap gap-1">
+                          {viaRole.map((l) => (
+                            <span
+                              key={`role-${l.accessRoleId}`}
+                              title="Comes with their role"
+                              className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-xs text-sky-800"
+                            >
+                              {l.name} <span className="text-sky-700/70">· via role</span>
+                            </span>
+                          ))}
+                          {u.accessRoleGrants.map((g) => (
+                            <span
+                              key={g.accessRole.id}
+                              className="rounded-full border border-gs-gray/20 px-2 py-0.5 text-xs text-gs-gray"
+                            >
+                              {g.accessRole.name}
+                            </span>
+                          ))}
+                        </div>
+                      );
+                    })()}
                   </td>
                   <td className="whitespace-nowrap px-4 py-3">
                     {u.isActive ? (

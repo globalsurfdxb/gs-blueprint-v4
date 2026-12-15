@@ -1,56 +1,31 @@
 // Task Templates vocabulary, shared by the Settings page, its actions and the "+ Add from templates"
 // picker. Pure data and functions — safe to import from client components.
 
-import type { TaskPriority, TaskTemplateFrequency } from "@/generated/prisma/client";
-
-export const FREQUENCY_VALUES = [
-  "ONE_TIME",
-  "WEEKLY",
-  "MONTHLY",
-  "QUARTERLY",
-  "ONGOING",
-  "RECURRING",
-  "AS_NEEDED",
-] as const satisfies readonly TaskTemplateFrequency[];
-
-export const FREQUENCY_LABEL: Record<TaskTemplateFrequency, string> = {
-  ONE_TIME: "One-time",
-  WEEKLY: "Weekly",
-  MONTHLY: "Monthly",
-  QUARTERLY: "Quarterly",
-  ONGOING: "Ongoing",
-  RECURRING: "Recurring",
-  AS_NEEDED: "As needed",
-};
-
-export const PRIORITY_VALUES = ["LOW", "MEDIUM", "HIGH", "URGENT"] as const satisfies readonly TaskPriority[];
-
-export const PRIORITY_LABEL: Record<TaskPriority, string> = {
-  LOW: "Low",
-  MEDIUM: "Medium",
-  HIGH: "High",
-  URGENT: "Urgent",
-};
-
 export const TEMPLATE_LIMITS = {
-  name: 200,
-  category: 80,
-  owner: 60,
-  instructions: 2000,
-  /** Most tasks "Add several" takes in one go. */
-  bulk: 100,
+  /** The template's name: a sprint's name when it starts one (Sprint names hold 120), the main task's otherwise. */
+  name: 120,
+  /** One sub-task's name. */
+  item: 200,
+  /** Most sub-tasks one template holds. */
+  items: 50,
 } as const;
 
-/** The description a task created from a template starts with: its instructions (if any), then a
- * one-line summary of where it came from. */
-export function templateTaskDescription(t: {
-  category: string;
-  frequency: TaskTemplateFrequency;
-  defaultOwnerLabel: string | null;
-  instructions: string | null;
-}) {
-  const summary = `${t.category} · ${FREQUENCY_LABEL[t.frequency]}${t.defaultOwnerLabel ? ` · Suggested owner: ${t.defaultOwnerLabel}` : ""}`;
-  return t.instructions ? `${t.instructions}\n\n${summary}` : summary;
+/** Clean a template's sub-task names: trimmed, blanks and repeats (ignoring case) dropped, order kept. */
+export function cleanItemNames(raw: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const value of raw) {
+    const name = value.trim();
+    if (!name || seen.has(name.toLowerCase())) continue;
+    seen.add(name.toLowerCase());
+    out.push(name);
+  }
+  return out;
+}
+
+/** The description of the main task a template creates: where it came from. */
+export function templateTaskDescription(t: { name: string }) {
+  return `Added from the "${t.name}" template.`;
 }
 
 /** A team whose templates a sprint can add from: the group the tasks go into, and the name to show for it. */

@@ -3,7 +3,7 @@ import ExcelJS from "exceljs";
 import { getCurrentUser } from "@/lib/auth";
 import { isAdmin } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
-import { ROLE_LABELS, ROLE_VALUES } from "@/lib/user-roles";
+import { ROLE_LABELS, ROLE_VALUES, roleLabel } from "@/lib/user-roles";
 import { hasUserFilters, parseUserFilters, userFilterWhere } from "@/lib/user-filters";
 
 // Users & Roles — Excel (.xlsx) export, and (with ?template=1) the blank import template.
@@ -39,10 +39,13 @@ export async function GET(req: NextRequest) {
   wb.created = new Date();
 
   if (template) {
-    const clusters = await prisma.cluster.findMany({
-      include: { pods: { orderBy: { name: "asc" } } },
-      orderBy: { name: "asc" },
-    });
+    const [clusters, customRoles] = await Promise.all([
+      prisma.cluster.findMany({
+        include: { pods: { orderBy: { name: "asc" } } },
+        orderBy: { name: "asc" },
+      }),
+      prisma.customRole.findMany({ orderBy: { name: "asc" }, select: { name: true, baseRole: true } }),
+    ]);
 
     const ws = wb.addWorksheet("Users");
     ws.columns = [
@@ -79,7 +82,14 @@ export async function GET(req: NextRequest) {
     ref.addRows([
       { field: "Name, Email", rules: "Required. Email must be unique; rows whose email already exists are skipped, never overwritten." },
       { field: "Location", rules: "Dubai or India." },
-      { field: "Role", rules: ROLE_VALUES.map((r) => ROLE_LABELS[r]).join(" | ") },
+      {
+        field: "Role",
+        rules:
+          ROLE_VALUES.map((r) => ROLE_LABELS[r]).join(" | ") +
+          (customRoles.length > 0
+            ? ` | custom roles: ${customRoles.map((c) => `${c.name} (works like ${ROLE_LABELS[c.baseRole]}; Cluster and Pod follow that role)`).join(" | ")}`
+            : ""),
+      },
       { field: "Cluster", rules: "Required for Cluster Head, Lead and Contributor. Optional for Account/Client Services. Leave blank for Admin and Accountant." },
       { field: "Pod", rules: "Optional, Lead and Contributor only. Must belong to the Cluster on the same row." },
       { field: "Restricted Pods", rules: "Optional, Cluster Head only. Comma-separated pod names from the Cluster; blank means full-cluster access." },
@@ -107,9 +117,21 @@ export async function GET(req: NextRequest) {
   // users on screen (across every page). No filters → the full roster, as before.
   const filters = parseUserFilters(req.nextUrl.searchParams);
   const filtered = hasUserFilters(filters);
+  const roleSetLinks = filters.set
+    ? await prisma.roleAccessRole.findMany({ select: { role: true, customRoleId: true, accessRoleId: true } })
+    : [];
   const users = await prisma.user.findMany({
-    where: userFilterWhere(filters),
-    include: { roles: { include: { cluster: true, pod: true, restrictedPods: { include: { pod: true } } } } },
+    where: userFilterWhere(filters, roleSetLinks),
+    include: {
+      roles: {
+        include: {
+          cluster: true,
+          pod: true,
+          restrictedPods: { include: { pod: true } },
+          customRole: { select: { name: true } },
+        },
+      },
+    },
     orderBy: { name: "asc" },
   });
 
@@ -134,7 +156,7 @@ export async function GET(req: NextRequest) {
       name: u.name,
       email: u.email,
       location: u.location === "DUBAI" ? "Dubai" : "India",
-      role: r ? ROLE_LABELS[r.role] : "",
+      role: r ? roleLabel(r) : "",
       cluster: r?.cluster?.name ?? "",
       pod: r?.pod?.name ?? "",
       restrictedPods: r?.restrictedPods.map((rp) => rp.pod.name).join(", ") ?? "",

@@ -12,6 +12,7 @@ import {
 import { getGroupAssigneePool } from "@/lib/task-assignment";
 import { notifyUsers } from "@/lib/notifications";
 import { runAction } from "@/lib/run-action";
+import { roleLabel } from "@/lib/user-roles";
 
 // Project team: who a Lead / Cluster Head / Admin may add to a project. A Lead picks from the people on the
 // teams they lead; oversight roles (Admin, Cluster Head, Account Manager) also from the project's whole cluster, and
@@ -20,14 +21,6 @@ import { runAction } from "@/lib/run-action";
 export type TeamCandidate = { id: string; name: string; detail: string };
 export type ProjectTeamData = { members: string[]; candidates: TeamCandidate[] };
 
-const ROLE_LABELS: Record<string, string> = {
-  ADMIN: "Admin",
-  CLUSTER_HEAD: "Cluster Head",
-  LEAD: "Lead",
-  ACCOUNT_CLIENT_SERVICES: "Account/Client Services",
-  CONTRIBUTOR: "Contributor",
-  ACCOUNTANT: "Accountant",
-};
 
 async function loadProject(user: CurrentUser, projectId: string) {
   const project = await prisma.project.findUnique({
@@ -77,7 +70,7 @@ export async function getProjectTeam(projectId: string) {
       prisma.projectMember.findMany({ where: { projectId }, select: { userId: true } }),
       prisma.user.findMany({
         where: { id: { in: Array.from(pool) }, isActive: true },
-        include: { roles: { include: { cluster: true, pod: true } } },
+        include: { roles: { include: { cluster: true, pod: true, customRole: { select: { name: true } } } } },
         orderBy: { name: "asc" },
       }),
     ]);
@@ -88,7 +81,7 @@ export async function getProjectTeam(projectId: string) {
         id: u.id,
         name: u.name,
         detail: Array.from(
-          new Set(u.roles.map((r) => [ROLE_LABELS[r.role], r.pod?.name ?? r.cluster?.name].filter(Boolean).join(" · "))),
+          new Set(u.roles.map((r) => [roleLabel(r), r.pod?.name ?? r.cluster?.name].filter(Boolean).join(" · "))),
         ).join(", "),
       })),
     };
