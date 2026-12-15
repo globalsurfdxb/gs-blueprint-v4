@@ -6,25 +6,26 @@ import { isFailure } from "@/lib/action-result";
 
 /** Sprint names hold 120 characters (createSprint), as do template names. */
 const NAME_MAX = 120;
-/** Sub-tasks listed in the summary before "+ N more". */
-const PREVIEW_ITEMS = 8;
 
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const sameTemplate = (a: SprintTemplateSuggestion, b: SprintTemplateSuggestion) =>
   a.templateId === b.templateId && a.groupId === b.groupId;
+const keyOf = (t: SprintTemplateSuggestion) => `${t.groupId}:${t.templateId}`;
 /** A template's sub-tasks become the sprint's tasks; one saved without any gives a single task named after itself. */
 const taskCountOf = (t: SprintTemplateSuggestion) => Math.max(t.items.length, 1);
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /**
  * The "Sprint name" of a New sprint form, which doubles as the way to start a sprint from a task template. Typing
- * suggests the project's templates (Settings → Task Templates); picking one names the sprint after it, and each of
- * its sub-tasks becomes a task in the sprint, assigned to that team's Lead. Any other name makes an empty sprint.
- * Typing a template's exact name counts as picking it when only one team has it.
+ * suggests the project's templates (Settings → Sprint Templates); picking one names the sprint after it, and its
+ * sub-tasks are listed, all ticked: each ticked one becomes a task in the sprint, assigned to that team's Lead.
+ * Unticking them all, or any other name, makes an empty sprint. Typing a template's exact name counts as picking it
+ * when only one team has it.
  *
- * Returns the name `field` (for the form's first row), a `summary` of what the template will add (shown under that
- * row, or nothing), and the `taskCount` it adds, for the submit button. The field sends `name` and, with a template,
- * `templateId` + `templateGroupId`. Suggestions are loaded per project; an empty `projectId` offers none.
+ * Returns the name `field` (for the form's first row), a `summary` with the template's tasks to tick (shown under
+ * that row, or nothing), and the `taskCount` it adds, for the submit button. The form sends `name` and, with a
+ * template, `templateId` + `templateGroupId` and a `templateItemId` per ticked task. Suggestions are loaded per
+ * project; an empty `projectId` offers none.
  */
 export function useSprintNameField({ projectId, inputId }: { projectId: string; inputId: string }) {
   const listId = useId();
@@ -32,8 +33,8 @@ export function useSprintNameField({ projectId, inputId }: { projectId: string; 
   const [loaded, setLoaded] = useState<{ projectId: string; list: SprintTemplateSuggestion[] } | null>(null);
   const [name, setName] = useState("");
   const [picked, setPicked] = useState<SprintTemplateSuggestion | null>(null);
-  /** "Don't add tasks": keep the name, make an empty sprint. Undone by picking again or changing the name. */
-  const [detached, setDetached] = useState(false);
+  /** The template's tasks unticked, for the template they were unticked in. Another template starts all ticked. */
+  const [unticked, setUnticked] = useState<{ key: string; ids: string[] }>({ key: "", ids: [] });
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
 
@@ -61,15 +62,22 @@ export function useSprintNameField({ projectId, inputId }: { projectId: string; 
   // The template the sprint will be made from, if any. A pick from another project's list no longer counts.
   const exact = list.filter((s) => sameName(s.name, name));
   const pickedHere = picked && list.some((s) => sameTemplate(s, picked)) && sameName(picked.name, name) ? picked : null;
-  const template = detached ? null : pickedHere ?? (exact.length === 1 ? exact[0] : null);
-  const ambiguous = !detached && !template && exact.length > 1;
-  const taskCount = template ? taskCountOf(template) : 0;
+  const template = pickedHere ?? (exact.length === 1 ? exact[0] : null);
+  const ambiguous = !template && exact.length > 1;
+  const off = new Set(template && unticked.key === keyOf(template) ? unticked.ids : []);
+  const ticked = template ? template.items.filter((i) => !off.has(i.id)) : [];
+  // A template saved without sub-tasks gives one task named after itself (nothing to tick).
+  const taskCount = !template ? 0 : template.items.length === 0 ? 1 : ticked.length;
+
+  function setOff(ids: string[]) {
+    if (template) setUnticked({ key: keyOf(template), ids });
+  }
   const showList = open && matches.length > 0;
 
   function pick(s: SprintTemplateSuggestion) {
     setName(s.name);
     setPicked(s);
-    setDetached(false);
+    setUnticked({ key: "", ids: [] });
     setOpen(false);
     setActive(-1);
   }
@@ -104,7 +112,6 @@ export function useSprintNameField({ projectId, inputId }: { projectId: string; 
         value={name}
         onChange={(e) => {
           setName(e.target.value);
-          setDetached(false);
           setOpen(true);
           setActive(-1);
         }}
@@ -158,8 +165,9 @@ export function useSprintNameField({ projectId, inputId }: { projectId: string; 
           )}
         </div>
       )}
-      {/* What the form sends for a template: which one, and the team's group its tasks go into. */}
-      {template && (
+      {/* What the form sends for a template: which one, and the team's group its tasks go into (the ticked tasks are
+          sent by their checkboxes, in the summary). Nothing when every task is unticked: an empty sprint. */}
+      {template && taskCount > 0 && (
         <>
           <input type="hidden" name="templateId" value={template.templateId} />
           <input type="hidden" name="templateGroupId" value={template.groupId} />
@@ -170,28 +178,53 @@ export function useSprintNameField({ projectId, inputId }: { projectId: string; 
 
   let summary: React.ReactNode = null;
   if (template) {
-    const shown = template.items.slice(0, PREVIEW_ITEMS);
-    const more = template.items.length - shown.length;
+    const total = template.items.length;
+    const allTicked = ticked.length === total;
     summary = (
       <div className="rounded-lg border border-gs-gray/15 bg-gs-light/40 px-3 py-2.5">
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
           <p className="text-sm">
-            <span className="font-semibold">{plural(taskCount, "task")}</span> from the {template.team} template, assigned to{" "}
-            <span className="font-medium">{template.leadName}</span> and due on the end date.
+            {taskCount > 0 ? (
+              <>
+                <span className="font-semibold">{plural(taskCount, "task")}</span>
+                {total > 1 && !allTicked && <span className="text-gs-gray"> of {total}</span>} from the {template.team}{" "}
+                template, assigned to <span className="font-medium">{template.leadName}</span> and due on the end date.
+              </>
+            ) : (
+              <>No tasks ticked: the sprint will be created empty.</>
+            )}
           </p>
-          <button
-            type="button"
-            onClick={() => setDetached(true)}
-            className="text-xs text-gs-gray hover:text-gs-black hover:underline"
-          >
-            Don&apos;t add tasks
-          </button>
+          {total > 1 && (
+            <button
+              type="button"
+              onClick={() => setOff(allTicked ? template.items.map((i) => i.id) : [])}
+              className="text-xs text-gs-gray hover:text-gs-black hover:underline"
+            >
+              {allTicked ? "Untick all" : "Tick all"}
+            </button>
+          )}
         </div>
-        {shown.length > 0 && (
-          <p className="mt-1 text-xs text-gs-gray">
-            {shown.join(" · ")}
-            {more > 0 && ` · + ${more} more`}
-          </p>
+        {total > 0 && (
+          <ul className="mt-2 grid max-h-64 gap-x-6 gap-y-1.5 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3">
+            {template.items.map((item) => {
+              const on = !off.has(item.id);
+              return (
+                <li key={item.id}>
+                  <label className="flex cursor-pointer items-start gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      name="templateItemId"
+                      value={item.id}
+                      checked={on}
+                      onChange={() => setOff(on ? [...off, item.id] : [...off].filter((id) => id !== item.id))}
+                      className="mt-0.5 h-4 w-4 shrink-0"
+                    />
+                    <span className={on ? "" : "text-gs-gray"}>{item.name}</span>
+                  </label>
+                </li>
+              );
+            })}
+          </ul>
         )}
       </div>
     );
@@ -200,15 +233,6 @@ export function useSprintNameField({ projectId, inputId }: { projectId: string; 
       <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
         More than one team has a template called &ldquo;{exact[0].name}&rdquo; ({exact.map((s) => s.team).join(", ")}).
         Pick one from the list to add its tasks, or leave it as an empty sprint.
-      </p>
-    );
-  } else if (detached && exact.length > 0) {
-    summary = (
-      <p className="text-xs text-gs-gray">
-        Empty sprint: the template&apos;s tasks won&apos;t be added.{" "}
-        <button type="button" onClick={() => setDetached(false)} className="font-medium text-gs-black hover:underline">
-          Add them
-        </button>
       </p>
     );
   }

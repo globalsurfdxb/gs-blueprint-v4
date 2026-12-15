@@ -1,18 +1,15 @@
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { isAdmin } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { updateUser, setUserPassword, changeUserRole, deleteUser, reassignAndDeleteUser } from "@/lib/actions/users";
-import { EditRoleForm } from "./edit-role-form";
+import { UserHeader } from "./user-header";
 import { DeleteUserButton } from "./delete-user-button";
 import { ReassignDeleteForm } from "./reassign-delete-form";
-import { AssignAccessRoles } from "./assign-access-roles";
 import { labelsFor } from "@/lib/access/catalog";
 import { permissionsOfAssignment, roleSlug, roleTakesPermissions, setLinksOfAssignment } from "@/lib/access/roles";
 import { loadRoleGrants } from "@/lib/access/role-grants";
 import { roleLabel, type RoleValue } from "@/lib/user-roles";
-import { PageHeader } from "@/components/page-header";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { PasswordInput } from "@/components/password-input";
 import { Select } from "@/components/select";
@@ -24,7 +21,7 @@ export default async function EditUserPage({ params }: { params: Promise<{ id: s
   }
 
   const { id } = await params;
-  const [user, clusters, activeUsers, allAccessRoles, { rolePermissionRows, roleSetLinks }, customRoles] = await Promise.all([
+  const [user, clusters, activeUsers, { rolePermissionRows, roleSetLinks }, customRoles] = await Promise.all([
     prisma.user.findUnique({
       where: { id },
       include: {
@@ -36,9 +33,6 @@ export default async function EditUserPage({ params }: { params: Promise<{ id: s
             customRole: { select: { id: true, name: true, permissions: { select: { permission: true } } } },
           },
         },
-        accessRoleGrants: {
-          include: { accessRole: { include: { permissions: { select: { permission: true } } } } },
-        },
       },
     }),
     prisma.cluster.findMany({ include: { pods: true }, orderBy: { name: "asc" } }),
@@ -47,37 +41,51 @@ export default async function EditUserPage({ params }: { params: Promise<{ id: s
       include: { roles: { include: { pod: true, customRole: { select: { name: true } } } } },
       orderBy: { name: "asc" },
     }),
-    prisma.accessRole.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }),
     loadRoleGrants(),
     prisma.customRole.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true, baseRole: true } }),
   ]);
 
   if (!user) notFound();
 
-  const assignedAccessRoles = user.accessRoleGrants.map((g) => ({
-    id: g.accessRole.id,
-    name: g.accessRole.name,
-    permissionLabels: labelsFor(g.accessRole.permissions.map((p) => p.permission)),
-  }));
-  const assignedIds = new Set(assignedAccessRoles.map((r) => r.id));
-  // Sets switched on for the user's role (on the role's page): they hold these while they hold the role.
-  const roleHref = (r: (typeof user.roles)[number]) =>
-    `/admin/roles/${r.customRole ? r.customRole.id : roleSlug(r.role as RoleValue)}`;
-  const fromRoleSets = user.roles.flatMap((r) =>
-    roleTakesPermissions(r)
-      ? setLinksOfAssignment(r, roleSetLinks).map((l) => ({
-          id: l.accessRoleId,
-          name: l.name,
-          permissionLabels: labelsFor(l.permissions),
-          roleName: roleLabel(r),
-          roleHref: roleHref(r),
-        }))
-      : [],
-  );
-  const fromRoleIds = new Set(fromRoleSets.map((s) => s.id));
-  const availableAccessRoles = allAccessRoles
-    .filter((r) => !assignedIds.has(r.id))
-    .map((r) => ({ ...r, viaRole: fromRoleIds.has(r.id) }));
+  // The role, shown beside the name with what it lets them do. Access comes from the role alone: its permissions
+  // and the Permission Sets switched on for it. Every user holds exactly one role row.
+  const roleRow = user.roles[0] ?? null;
+  const roleSummary = (r: NonNullable<typeof roleRow>) => {
+    if (r.role === "ADMIN") return "Every permission.";
+    if (!roleTakesPermissions(r)) return "No cluster: a Dependency Tracker coordinator, so the role's permissions don't apply.";
+    const labels = labelsFor(permissionsOfAssignment(r, rolePermissionRows, roleSetLinks));
+    const sets = setLinksOfAssignment(r, roleSetLinks).map((l) => l.name);
+    const via = sets.length > 0 ? ` Includes the ${sets.join(", ")} permission set${sets.length > 1 ? "s" : ""}.` : "";
+    return labels.length > 0 ? `Permissions from this role: ${labels.join(", ")}.${via}` : "This role has no account-wide permissions.";
+  };
+  const headerRole = roleRow
+    ? {
+        label: roleLabel(roleRow),
+        scope: [
+          roleRow.cluster?.name,
+          roleRow.pod?.name,
+          roleRow.restrictedPods.length > 0 ? `Restricted to ${roleRow.restrictedPods.map((rp) => rp.pod.name).join(", ")}` : null,
+        ]
+          .filter(Boolean)
+          .join(" · "),
+        href: `/admin/roles/${roleRow.customRole ? roleRow.customRole.id : roleSlug(roleRow.role as RoleValue)}`,
+        summary: roleSummary(roleRow),
+      }
+    : null;
+  const roleEdit = roleRow
+    ? {
+        clusters,
+        customRoles,
+        defaults: {
+          role: roleRow.role,
+          customRoleId: roleRow.customRoleId,
+          clusterId: roleRow.clusterId,
+          podId: roleRow.podId,
+          restrictedPodIds: roleRow.restrictedPods.map((rp) => rp.podId),
+        },
+        action: changeUserRole.bind(null, user.id, roleRow.id),
+      }
+    : null;
 
   const updateUserWithId = updateUser.bind(null, user.id);
   const setUserPasswordWithId = setUserPassword.bind(null, user.id);
@@ -101,9 +109,7 @@ export default async function EditUserPage({ params }: { params: Promise<{ id: s
 
   return (
     <div className="page-md">
-      <PageHeader
-        title={user.name}
-      />
+      <UserHeader name={user.name} role={headerRole} edit={roleEdit} />
 
       <ActionForm
         action={updateUserWithId}
@@ -160,13 +166,6 @@ export default async function EditUserPage({ params }: { params: Promise<{ id: s
             them, and none of the other people in their group.
           </p>
         </div>
-
-        <p className="rounded-md bg-gs-light/60 px-3 py-2 text-xs text-gs-gray">
-          Dashboard, Reports, QA (close/reopen bugs) and the other account-wide permissions come from the user&apos;s
-          role — set per role in{" "}
-          <Link href="/admin/roles" className="text-gs-red hover:underline">Roles &amp; Permissions</Link> — plus any
-          Permission Sets assigned below.
-        </p>
 
         <div className="mt-2 flex items-center gap-3">
           <button
@@ -236,89 +235,6 @@ export default async function EditUserPage({ params }: { params: Promise<{ id: s
           action={reassignAndDeleteWithId}
         />
       )}
-
-      <div className="mt-8">
-        <h2 className="text-sm font-semibold uppercase text-gs-gray">Role</h2>
-        <p className="mt-1 text-xs text-gs-gray">
-          Every user holds exactly one role — change it in place below rather than adding a second.
-        </p>
-
-        <div className="mt-3 flex flex-col gap-2">
-          {user.roles.length === 0 && (
-            <p className="text-sm text-gs-gray">No role assigned — this shouldn&apos;t happen; contact support.</p>
-          )}
-          {user.roles.map((r) => {
-            const changeRoleAction = changeUserRole.bind(null, user.id, r.id);
-            return (
-              <div
-                key={r.id}
-                className="rounded-md border border-gs-gray/15 bg-white px-4 py-2 text-sm"
-              >
-                <span>
-                  <Link href={roleHref(r)} className="font-medium hover:underline">
-                    {roleLabel(r)}
-                  </Link>
-                  {r.cluster ? ` · ${r.cluster.name}` : ""}
-                  {r.pod ? ` · ${r.pod.name}` : ""}
-                  {r.restrictedPods.length > 0 &&
-                    ` · Restricted to ${r.restrictedPods.map((rp) => rp.pod.name).join(", ")}`}
-                </span>
-                <span className="mt-0.5 block text-xs text-gs-gray">
-                  {r.role === "ADMIN"
-                    ? "Every permission."
-                    : !roleTakesPermissions(r)
-                      ? "No cluster: a Dependency Tracker coordinator, so the role's permissions don't apply."
-                      : (() => {
-                          const labels = labelsFor(permissionsOfAssignment(r, rolePermissionRows, roleSetLinks));
-                          const sets = setLinksOfAssignment(r, roleSetLinks).map((l) => l.name);
-                          const via = sets.length > 0 ? ` Includes the ${sets.join(", ")} permission set${sets.length > 1 ? "s" : ""}.` : "";
-                          return labels.length > 0
-                            ? `From this role: ${labels.join(", ")}.${via}`
-                            : "This role has no account-wide permissions.";
-                        })()}
-                </span>
-                <details className="mt-1">
-                  <summary className="cursor-pointer text-xs text-gs-gray hover:text-gs-black">
-                    Change
-                  </summary>
-                  <div className="mt-2">
-                    <EditRoleForm
-                      clusters={clusters}
-                      customRoles={customRoles}
-                      defaults={{
-                        role: r.role,
-                        customRoleId: r.customRoleId,
-                        clusterId: r.clusterId,
-                        podId: r.podId,
-                        restrictedPodIds: r.restrictedPods.map((rp) => rp.podId),
-                      }}
-                      action={changeRoleAction}
-                    />
-                  </div>
-                </details>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      <div className="mt-8">
-        <h2 className="text-sm font-semibold uppercase text-gs-gray">Permission Sets</h2>
-        <p className="mt-1 text-xs text-gs-gray">
-          Bundles of permissions added on top of the role above (they only ever widen access). Sets switched on for
-          the role come with it; sets added here are for this person only. Define sets in{" "}
-          <Link href="/admin/roles/permission-sets" className="text-gs-red hover:underline">
-            Admin → Roles &amp; Permissions → Permission Sets
-          </Link>
-          .
-        </p>
-        <AssignAccessRoles
-          userId={user.id}
-          fromRole={fromRoleSets}
-          assigned={assignedAccessRoles}
-          available={availableAccessRoles}
-        />
-      </div>
     </div>
   );
 }

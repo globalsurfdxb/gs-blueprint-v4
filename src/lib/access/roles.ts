@@ -167,16 +167,16 @@ export function permissionsOfAssignment(
 }
 
 /**
- * Everything a user holds: the permissions their role grants (its own and its Permission Sets) plus those
- * of every Permission Set assigned to them personally. Unknown keys (one removed from the catalog) are
- * dropped. Used by getCurrentUser — the one place a user's permissions are worked out.
+ * Everything a user holds: the permissions their role grants — its own and those of the Permission Sets switched on
+ * for it. Access comes from the role alone; Permission Sets once given to individual people (user_access_roles)
+ * are no longer read. Unknown keys (one removed from the catalog) are dropped. Used by getCurrentUser — the one
+ * place a user's permissions are worked out.
  */
 export function resolvePermissions(
   roles: RoleAssignment[],
   rolePermissionRows: { role: string; permission: string }[],
   roleSetLinks: RoleSetLink[],
-  setPermissions: string[],
 ): PermissionKey[] {
   const fromRoles = roles.flatMap((r) => permissionsOfAssignment(r, rolePermissionRows, roleSetLinks));
-  return [...new Set([...fromRoles, ...setPermissions])].filter(isPermissionKey);
+  return [...new Set(fromRoles)].filter(isPermissionKey);
 }

@@ -11,7 +11,6 @@ type SetRow = {
   name: string;
   description: string | null;
   permissions: string[];
-  userCount: number;
   /** Roles the set is switched on for. */
   roleNames: string[];
 };
@@ -97,9 +96,7 @@ function SetListRow({ set, catalog }: { set: SetRow; catalog: CatalogGroup[] }) 
               Roles: <span className="text-gs-black">{set.roleNames.join(", ")}</span>
             </p>
           )}
-          <p className="tabular-nums">
-            {set.userCount} {set.userCount === 1 ? "person" : "people"} directly
-          </p>
+          {set.roleNames.length === 0 && <p>Not on any role yet</p>}
         </div>
         <div className="md:text-right">
           {!editing && (
@@ -131,10 +128,7 @@ function SetListRow({ set, catalog }: { set: SetRow; catalog: CatalogGroup[] }) 
               if (
                 !confirm(
                   `Delete the "${set.name}" permission set?` +
-                    (set.roleNames.length > 0 ? ` It will be switched off for ${set.roleNames.join(", ")}.` : "") +
-                    (set.userCount > 0
-                      ? ` ${set.userCount} ${set.userCount === 1 ? "person loses" : "people lose"} the permissions it gave them directly.`
-                      : ""),
+                    (set.roleNames.length > 0 ? ` It will be switched off for ${set.roleNames.join(", ")}.` : ""),
                 )
               ) {
                 e.preventDefault();
@@ -162,7 +156,7 @@ export function AccessRolesAdmin({ roles, catalog }: { roles: SetRow[]; catalog:
           <Link href="/admin/roles" className="text-gs-red hover:underline">
             Roles &amp; Permissions
           </Link>
-          , or for one person from their user page.
+          . Everyone with the role gets it.
         </p>
         {!creating && (
           <button type="button" onClick={() => setCreating(true)} className="btn btn-primary btn-sm">

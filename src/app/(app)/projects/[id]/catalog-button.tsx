@@ -254,7 +254,7 @@ export function SprintTemplatesButton({ teams, sprintId }: { teams: SprintTempla
   );
 }
 
-/** "+ Add from templates" on a Task Group whose team has Task Templates (Settings → Task Templates), and on a sprint
+/** "+ Add from templates" on a Task Group whose team has Task Templates (Settings → Sprint Templates), and on a sprint
  * (see SprintTemplatesButton). Opens a picker of the team's templates; the chosen ones are bulk-created into the
  * group (optionally into a sprint — preselected when opened from a sprint). Loads the templates when opened, so it
  * never weighs on the page. */
@@ -381,7 +381,7 @@ export function CatalogButton({
 
             {!loading && options && templates.length === 0 && (
               <p className="px-5 py-8 text-sm text-gs-gray">
-                This team has no templates yet. They are set up in Settings → Task Templates.
+                This team has no templates yet. They are set up in Settings → Sprint Templates.
               </p>
             )}
 

@@ -7,8 +7,8 @@ import { PageHeader } from "@/components/page-header";
 import { TemplatesEditor, type EditorTemplate } from "./templates-editor";
 
 /**
- * Settings → Task Templates: each team (pod) keeps its own templates — a sprint name and its sub-tasks. Admin
- * manages every team; anyone else with "Manage Task Templates" (Leads and Cluster Heads by default) manages the
+ * Settings → Sprint Templates: each team (pod) keeps its own templates — a sprint name and its sub-tasks. Admin
+ * manages every team; anyone else with "Manage Sprint Templates" (Leads and Cluster Heads by default) manages the
  * team(s) their role covers. The templates are used from "+ Add from templates" on a project's task group and on a
  * sprint's board: each becomes a task with its sub-tasks, assigned to the group's Lead.
  */
@@ -69,12 +69,12 @@ export default async function TaskTemplatesPage({ searchParams }: { searchParams
   return (
     <div className="page-lg">
       <PageHeader
-        title="Task Templates"
+        title="Sprint Templates"
         description={
           <>
-            Each team&apos;s standard sprints of work. On a project, “+ Add from templates” turns each picked template
-            into a task with its sub-tasks, assigned to the group&apos;s Lead; a sprint&apos;s board adds them straight
-            into that sprint.
+            Each team&apos;s standard sprints of work. Type a template&apos;s name when creating a sprint and its
+            sub-tasks become the sprint&apos;s tasks, assigned to the team&apos;s Lead. On a project, “+ Add from
+            templates” adds a template as one task with its sub-tasks.
           </>
         }
       />

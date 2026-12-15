@@ -8,10 +8,9 @@ import { isAdmin } from "@/lib/permissions";
 import { runAction } from "@/lib/run-action";
 import { isPermissionKey } from "@/lib/access/catalog";
 
-// Admin → Roles & Permissions → Permission Sets: the admin-managed Access Roles (extra permissions for
-// individual people, on top of their role) and who holds them. Every action here is Admin-only and only
-// ever touches the three access_* tables — it never changes a user's role or any cluster/pod scoping.
-// A role's own permissions are saved by lib/actions/roles.ts.
+// Admin → Roles & Permissions → Permission Sets: the admin-managed Access Roles, named bundles of permissions that
+// are switched on per role (lib/actions/roles.ts saves which sets a role has). Every action here is Admin-only and
+// only edits the sets themselves — it never changes a user's role or any cluster/pod scoping.
 
 async function requireAdmin() {
   const user = await getCurrentUser();
@@ -100,40 +99,6 @@ export async function deleteAccessRole(formData: FormData) {
     await requireAdmin();
     const id = z.string().min(1).parse(formData.get("id"));
     await prisma.accessRole.delete({ where: { id } });
-    revalidatePath("/admin/roles", "layout");
-    return { ok: true as const };
-  });
-}
-
-/** Assign an Access Role to a user (idempotent — assigning twice is a no-op). */
-export async function assignAccessRole(formData: FormData) {
-  return runAction(async () => {
-    await requireAdmin();
-    const userId = z.string().min(1).parse(formData.get("userId"));
-    const accessRoleId = z.string().min(1).parse(formData.get("accessRoleId"));
-
-    await prisma.userAccessRole.upsert({
-      where: { userId_accessRoleId: { userId, accessRoleId } },
-      create: { userId, accessRoleId },
-      update: {},
-    });
-
-    revalidatePath(`/admin/users/${userId}`);
-    revalidatePath("/admin/roles", "layout");
-    return { ok: true as const };
-  });
-}
-
-/** Remove an Access Role from a user. */
-export async function unassignAccessRole(formData: FormData) {
-  return runAction(async () => {
-    await requireAdmin();
-    const userId = z.string().min(1).parse(formData.get("userId"));
-    const accessRoleId = z.string().min(1).parse(formData.get("accessRoleId"));
-
-    await prisma.userAccessRole.deleteMany({ where: { userId, accessRoleId } });
-
-    revalidatePath(`/admin/users/${userId}`);
     revalidatePath("/admin/roles", "layout");
     return { ok: true as const };
   });

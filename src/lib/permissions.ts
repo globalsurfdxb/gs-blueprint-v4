@@ -922,8 +922,8 @@ export function canManageContentBody(user: CurrentUser) {
 }
 
 /**
- * Task Templates (Settings → Task Templates): may this user edit THIS team's (pod's) templates?
- * Admin: every team. Anyone else needs "Manage Task Templates" (Leads and Cluster Heads by default),
+ * Task Templates (Settings → Sprint Templates): may this user edit THIS team's (pod's) templates?
+ * Admin: every team. Anyone else needs "Manage Sprint Templates" (Leads and Cluster Heads by default),
  * and then only for the team(s) their role covers — the pod on their role (a Lead's or Contributor's
  * own team), or, for a role with a cluster but no pod, every pod in that cluster (narrowed by a
  * Cluster Head's pod restriction). A role with neither (Accountant) covers no team.
@@ -939,7 +939,7 @@ export function canManageTemplatesForPod(user: CurrentUser, pod: { id: string; c
   });
 }
 
-/** Shows Settings → Task Templates: Admin, or "Manage Task Templates" with a role that covers a team. */
+/** Shows Settings → Sprint Templates: Admin, or "Manage Sprint Templates" with a role that covers a team. */
 export function canManageTaskTemplates(user: CurrentUser) {
   if (isAdmin(user)) return true;
   return hasPermission(user, PERMISSION.MANAGE_TASK_TEMPLATES) && user.roles.some((r) => !!r.podId || !!r.clusterId);

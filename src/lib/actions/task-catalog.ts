@@ -16,7 +16,7 @@ import {
 } from "@/lib/task-template-apply";
 
 // "+ Add from templates" (began as the SEO Task Catalog, v1.30). Each team (pod) keeps its own Task
-// Templates (Settings → Task Templates); an authorized creator picks from the group's team templates, and each
+// Templates (Settings → Sprint Templates); an authorized creator picks from the group's team templates, and each
 // picked one becomes a real Task with its sub-tasks in a project's Task Group, optionally straight into a Sprint. Creation
 // authority is the SAME gate as any other task creation (canCreateTaskInGroup) — this never widens who
 // may create work, it just saves typing.
@@ -66,7 +66,7 @@ export async function getCatalogOptions(groupId: string) {
 
     const group = await loadTemplateGroup(groupId);
     if (!group) throw new Error("This Task Group no longer exists.");
-    if (!group.podId) throw new Error("This Task Group has no team, so it has no task templates.");
+    if (!group.podId) throw new Error("This Task Group has no team, so it has no sprint templates.");
     if (!canCreateTaskInGroup(user, group.project)) {
       throw new Error("You don't have permission to add tasks to this group.");
     }
@@ -147,7 +147,7 @@ export async function addTasksFromCatalog(input: {
 
     const group = await loadTemplateGroup(parsed.data.groupId);
     if (!group) throw new Error("This Task Group no longer exists.");
-    if (!group.podId) throw new Error("This Task Group has no team, so it has no task templates.");
+    if (!group.podId) throw new Error("This Task Group has no team, so it has no sprint templates.");
     if (!canCreateTaskInGroup(user, group.project)) {
       throw new Error("You don't have permission to add tasks to this group.");
     }
@@ -191,7 +191,8 @@ export async function addTasksFromCatalog(input: {
 export type SprintTemplateSuggestion = {
   templateId: string;
   name: string;
-  items: string[];
+  /** Its sub-tasks, in order: each can be ticked to become one of the sprint's tasks. */
+  items: { id: string; name: string }[];
   groupId: string;
   team: string;
   leadName: string;
@@ -225,7 +226,7 @@ export async function getSprintTemplateSuggestions(projectId: string) {
         id: true,
         name: true,
         podId: true,
-        items: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }], select: { name: true } },
+        items: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }], select: { id: true, name: true } },
       },
     });
     return teams.flatMap((team) => {
@@ -236,7 +237,7 @@ export async function getSprintTemplateSuggestions(projectId: string) {
         .map((t) => ({
           templateId: t.id,
           name: t.name,
-          items: t.items.map((i) => i.name),
+          items: t.items.map((i) => ({ id: i.id, name: i.name })),
           groupId: group.id,
           team: team.team,
           leadName: group.lead.name,

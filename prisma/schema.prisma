@@ -286,7 +286,9 @@ model AccessRolePermission {
   @@map("access_role_permissions")
 }
 
-// Assignment of an Access Role to a user (many-to-many).
+// Legacy: Permission Sets once given to individual people. No longer read — access comes from the role alone
+// (RoleAccessRole switches sets on per role). Kept so backups and the previous release keep working; drop the
+// table in a later migration.
 model UserAccessRole {
   id           String     @id @default(cuid())
   userId       String     @map("user_id")

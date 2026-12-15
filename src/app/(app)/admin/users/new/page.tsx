@@ -17,14 +17,10 @@ export default async function NewUserPage() {
     redirect("/");
   }
 
-  const [clusters, permissionSets, { rolePermissionRows, roleSetLinks }, customRoles] = await Promise.all([
+  const [clusters, { rolePermissionRows, roleSetLinks }, customRoles] = await Promise.all([
     prisma.cluster.findMany({
       include: { pods: true },
       orderBy: { name: "asc" },
-    }),
-    prisma.accessRole.findMany({
-      orderBy: { name: "asc" },
-      select: { id: true, name: true, permissions: { select: { permission: true } } },
     }),
     loadRoleGrants(),
     prisma.customRole.findMany({
@@ -121,38 +117,6 @@ export default async function NewUserPage() {
           customRoles={customRoles.map((c) => ({ id: c.id, name: c.name, baseRole: c.baseRole }))}
           roleIncludes={roleIncludes}
         />
-
-        <fieldset className="flex flex-col gap-2 rounded-md border border-gs-gray/15 p-4">
-          <legend className="px-1 text-sm font-medium">Permission Sets (optional)</legend>
-          <p className="text-xs text-gs-gray">
-            Extra permissions for this person only, on top of the role. Sets everyone with a role should have are
-            switched on from the role&apos;s page instead. You can change these later on the user&apos;s page.
-          </p>
-          {permissionSets.length === 0 ? (
-            <p className="text-xs text-gs-gray">
-              None yet. Create them in{" "}
-              <a href="/admin/roles/permission-sets" target="_blank" rel="noreferrer" className="text-gs-red hover:underline">
-                Admin → Roles &amp; Permissions
-              </a>
-              .
-            </p>
-          ) : (
-            permissionSets.map((s) => {
-              const labels = labelsFor(s.permissions.map((p) => p.permission));
-              return (
-                <label key={s.id} className="flex items-start gap-2 text-sm">
-                  <input type="checkbox" name="accessRoleIds" value={s.id} className="mt-0.5 h-4 w-4 shrink-0" />
-                  <span>
-                    <span className="font-medium">{s.name}</span>
-                    <span className="block text-xs text-gs-gray">
-                      {labels.length > 0 ? labels.join(", ") : "Grants no permissions"}
-                    </span>
-                  </span>
-                </label>
-              );
-            })
-          )}
-        </fieldset>
 
         <SubmitButton
           pendingLabel="Creating…"

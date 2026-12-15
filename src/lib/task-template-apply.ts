@@ -68,7 +68,7 @@ export async function applyTemplates(
   input: { user: CurrentUser; group: TemplateGroup; sprintId: string | null; dueDate: Date; templateIds: string[] },
 ): Promise<{ created: number; subtasks: number; moved: number; skipped: number }> {
   const { user, group, sprintId, dueDate } = input;
-  if (!group.podId) throw new Error("This Task Group has no team, so it has no task templates.");
+  if (!group.podId) throw new Error("This Task Group has no team, so it has no sprint templates.");
 
   // Only templates from THIS group's team, and only active (not hidden) ones.
   const requested = await tx.taskTemplate.findMany({
@@ -162,26 +162,35 @@ export async function notifyTemplateTasksAdded(user: CurrentUser, group: Templat
 }
 
 /**
- * A sprint named after a template (the "New sprint" form): each of the template's sub-tasks becomes its own top-level
- * task in the sprint, in the template's order, due on the sprint's end date and assigned to the group's Lead. Runs in
+ * A sprint named after a template (the "New sprint" form): each of the template's sub-tasks ticked in the form
+ * (`itemIds`; empty means all) becomes its own top-level task in the sprint, in the template's order, due on the
+ * sprint's end date and assigned to the group's Lead. Runs in
  * the caller's transaction, right after the sprint is created. Unlike applyTemplates this never skips or moves open
  * work: a sprint is a fresh round, so the same template can start a new sprint every cycle. The caller has checked the
  * person may create tasks in the group and that its team has Sprint Workflow on.
  */
 export async function createSprintTasksFromTemplate(
   tx: Prisma.TransactionClient,
-  input: { user: CurrentUser; group: TemplateGroup; sprintId: string; dueDate: Date; templateId: string },
+  input: { user: CurrentUser; group: TemplateGroup; sprintId: string; dueDate: Date; templateId: string; itemIds?: string[] },
 ): Promise<{ templateName: string; created: number }> {
   const { user, group, sprintId, dueDate } = input;
-  if (!group.podId) throw new Error("This Task Group has no team, so it has no task templates.");
+  if (!group.podId) throw new Error("This Task Group has no team, so it has no sprint templates.");
   const template = await tx.taskTemplate.findFirst({
     where: { id: input.templateId, podId: group.podId, active: true },
-    select: { id: true, name: true, items: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }], select: { name: true } } },
+    select: { id: true, name: true, items: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }], select: { id: true, name: true } } },
   });
   if (!template) throw new Error("That template isn't available any more. Reload and try again.");
 
+  // Only the ticked sub-tasks; ids not in this template are ignored. Editing a template replaces its sub-tasks (new
+  // ids), so a form loaded before an edit matches none of them and is asked to reload rather than guessing.
+  let items = template.items;
+  if (items.length > 0 && input.itemIds && input.itemIds.length > 0) {
+    const wanted = new Set(input.itemIds);
+    items = items.filter((i) => wanted.has(i.id));
+    if (items.length === 0) throw new Error("That template has changed since the form was opened. Reload and try again.");
+  }
   // A template saved before sub-tasks were required may have none: it then gives one task, named after itself.
-  const names = template.items.length > 0 ? template.items.map((i) => i.name) : [template.name];
+  const names = items.length > 0 ? items.map((i) => i.name) : [template.name];
   // Tasks are listed by creation time, so each gets its own (a millisecond apart, in the template's order).
   let clock = Date.now();
   await tx.task.createMany({

@@ -60,15 +60,8 @@ export async function createUser(formData: FormData) {
   const restrictedPodIds =
     role === "CLUSTER_HEAD" ? formData.getAll("restrictedPodIds").map(String).filter(Boolean) : [];
 
-  // Permission Sets ticked on the form, granted in the same create so the user never exists without them.
-  const accessRoleIds = [...new Set(formData.getAll("accessRoleIds").map(String).filter(Boolean))];
-  if (accessRoleIds.length > 0) {
-    const found = await prisma.accessRole.count({ where: { id: { in: accessRoleIds } } });
-    if (found !== accessRoleIds.length) {
-      throw new Error("One of the selected permission sets no longer exists. Reload the page and try again.");
-    }
-  }
-
+  // Access comes from the role alone (its permissions and the Permission Sets switched on for it), so a new user is
+  // never given sets of their own.
   const passwordHash = await bcrypt.hash(parsed.data.password, 12);
   const user = await prisma.user.create({
     data: {
@@ -87,9 +80,6 @@ export async function createUser(formData: FormData) {
             : {}),
         },
       },
-      ...(accessRoleIds.length > 0
-        ? { accessRoleGrants: { create: accessRoleIds.map((accessRoleId) => ({ accessRoleId })) } }
-        : {}),
     },
   });
 

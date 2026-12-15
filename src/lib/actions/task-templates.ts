@@ -9,9 +9,9 @@ import { runAction } from "@/lib/run-action";
 import { cleanItemNames, TEMPLATE_LIMITS } from "@/lib/task-templates";
 import type { Prisma } from "@/generated/prisma/client";
 
-// Settings → Task Templates: each team (pod) maintains its own templates — a name (the main task's, shown as the
+// Settings → Sprint Templates: each team (pod) maintains its own templates — a name (the main task's, shown as the
 // "sprint name") and its sub-tasks. Every action re-checks that the signed-in user may manage THAT team's templates
-// (canManageTemplatesForPod) — Admin for every team, otherwise "Manage Task Templates" for the team(s) their role
+// (canManageTemplatesForPod) — Admin for every team, otherwise "Manage Sprint Templates" for the team(s) their role
 // covers.
 
 const PAGE = "/admin/task-templates";
@@ -21,7 +21,7 @@ async function requireTeam(podId: string) {
   if (!user) throw new Error("Your session has expired. Please sign in again.");
   const pod = await prisma.pod.findUnique({ where: { id: podId }, select: { id: true, clusterId: true } });
   if (!pod) throw new Error("This team no longer exists.");
-  if (!canManageTemplatesForPod(user, pod)) throw new Error("You can't manage this team's task templates.");
+  if (!canManageTemplatesForPod(user, pod)) throw new Error("You can't manage this team's sprint templates.");
   return pod;
 }
 

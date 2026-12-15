@@ -18,8 +18,8 @@ export async function verifyCredentials(email: string, password: string) {
   return user;
 }
 
-/** What a user is loaded with to run permission checks on them (roles with their cluster, pod, pod restriction and
- * custom role, and Permission Sets). */
+/** What a user is loaded with to run permission checks on them: their role, with its cluster, pod, pod restriction
+ * and custom role. */
 const ACCESS_INCLUDE = {
   roles: {
     include: {
@@ -29,21 +29,14 @@ const ACCESS_INCLUDE = {
       customRole: { select: { name: true, permissions: { select: { permission: true } } } },
     },
   },
-  accessRoleGrants: { include: { accessRole: { include: { permissions: { select: { permission: true } } } } } },
 } satisfies Prisma.UserInclude;
 type AccessUserRow = Prisma.UserGetPayload<{ include: typeof ACCESS_INCLUDE }>;
 
 function toAccessUser(user: AccessUserRow, grants: Awaited<ReturnType<typeof loadRoleGrants>>) {
   // Flat, account-level permissions: what the user's role grants (a custom role's own permissions, or the
-  // built-in role's, plus the Permission Sets switched on for that role — Admin → Roles & Permissions) and
-  // every Permission Set assigned to them personally, with any stale key dropped. Admin needs none — isAdmin
-  // passes every check on its own.
-  const grantedPermissions = resolvePermissions(
-    user.roles,
-    grants.rolePermissionRows,
-    grants.roleSetLinks,
-    user.accessRoleGrants.flatMap((g) => g.accessRole.permissions.map((p) => p.permission)),
-  );
+  // built-in role's, plus the Permission Sets switched on for that role — Admin → Roles & Permissions), with any
+  // stale key dropped. Access comes from the role alone. Admin needs none — isAdmin passes every check on its own.
+  const grantedPermissions = resolvePermissions(user.roles, grants.rolePermissionRows, grants.roleSetLinks);
 
   // Empty restrictedPodIds means full-cluster access — the default for an unrestricted
   // Cluster Head (and meaningless for every other role, which is never pod-restricted).
