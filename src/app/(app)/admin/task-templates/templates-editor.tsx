@@ -1,259 +1,194 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { Select } from "@/components/select";
 import { useToast } from "@/components/toast";
 import { isFailure } from "@/lib/action-result";
-import {
-  FREQUENCY_LABEL,
-  FREQUENCY_VALUES,
-  PRIORITY_LABEL,
-  PRIORITY_VALUES,
-  TEMPLATE_LIMITS,
-} from "@/lib/task-templates";
+import { cleanItemNames, TEMPLATE_LIMITS } from "@/lib/task-templates";
 import {
   createTaskTemplate,
-  createTaskTemplatesBulk,
   deleteTaskTemplate,
   moveTaskTemplate,
-  renameTaskTemplateCategory,
   setTaskTemplateActive,
   updateTaskTemplate,
 } from "@/lib/actions/task-templates";
 
 export type EditorTemplate = {
   id: string;
-  category: string;
+  /** The main task's name when added (shown as the sprint name). */
   name: string;
-  frequency: (typeof FREQUENCY_VALUES)[number];
-  priority: (typeof PRIORITY_VALUES)[number];
-  defaultOwnerLabel: string | null;
-  assignToLead: boolean;
-  instructions: string | null;
+  /** Sub-task names, in order. */
+  items: string[];
   active: boolean;
   /** Tasks created from it so far (they stay if it is edited or deleted). */
   usedCount: number;
 };
 
-const PRIORITY_STYLE: Record<EditorTemplate["priority"], string> = {
-  URGENT: "bg-gs-red/10 text-gs-red",
-  HIGH: "bg-amber-100 text-amber-700",
-  MEDIUM: "bg-gs-light text-gs-gray",
-  LOW: "bg-gs-light text-gs-gray",
-};
-
 const LABEL = "text-xs font-medium text-gs-gray";
-const COLLAPSE_ABOVE = 40; // a team with more templates than this starts with its categories folded
 
-type Defaults = Partial<Omit<EditorTemplate, "id" | "active" | "usedCount">>;
-
-const NEW_VALUE = "__new__";
+let rowSeq = 0;
+const nextRowKey = () => `row-${++rowSeq}`;
 
 /**
- * Pick from the team's existing values, or type a new one: a dropdown (searchable once there are a
- * few) whose last option switches to a text box. With nothing to pick from yet it starts on the text
- * box. Exactly one control carries `name`, so the form always submits a single value. Used for the
- * category (required) and the suggested owner (optional, with a "None" choice).
+ * The sub-task list: one text box per sub-task, each submitted as `item` in order. Enter adds a row below,
+ * Backspace in an empty row removes it, and pasting several lines (e.g. a spreadsheet column) adds one row per line.
+ * Blank rows are ignored when saving.
  */
-function PickOrTypeField({
-  id,
-  name,
-  label,
-  newLabel,
-  addLabel,
-  choosePrompt,
-  noneLabel,
-  placeholder,
-  maxLength,
-  options,
-  defaultValue,
-}: {
-  id: string;
-  name: string;
-  label: string;
-  /** Label over the text box when typing a new value, e.g. "New category". */
-  newLabel: string;
-  /** The dropdown's last option, e.g. "+ New category…". */
-  addLabel: string;
-  /** Required field: the empty prompt, e.g. "Choose a category…". */
-  choosePrompt?: string;
-  /** Optional field: the "nothing" choice, e.g. "None". */
-  noneLabel?: string;
-  placeholder: string;
-  maxLength: number;
-  options: string[];
-  defaultValue: string;
-}) {
-  const required = !noneLabel;
-  const startsNew = options.length === 0 || (defaultValue !== "" && !options.includes(defaultValue));
-  const [isNew, setIsNew] = useState(startsNew);
-  const [picked, setPicked] = useState(startsNew ? "" : defaultValue);
+function SubtaskList({ idPrefix, initial }: { idPrefix: string; initial: string[] }) {
+  const [rows, setRows] = useState(() => (initial.length > 0 ? initial : [""]).map((name) => ({ key: nextRowKey(), name })));
+  const inputs = useRef(new Map<string, HTMLInputElement>());
+  // Counted as saving counts them: blank rows and repeats (ignoring case) don't count.
+  const filled = cleanItemNames(rows.map((r) => r.name)).length;
+  const full = rows.length >= TEMPLATE_LIMITS.items;
 
-  if (isNew) {
-    return (
-      <div className="flex flex-col gap-1">
-        <div className="flex items-baseline justify-between gap-2">
-          <label htmlFor={id} className={LABEL}>{options.length > 0 ? newLabel : label}</label>
-          {options.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setIsNew(false)}
-              className="text-xs font-medium text-gs-gray hover:text-gs-black hover:underline"
-            >
-              Pick from the list
-            </button>
-          )}
-        </div>
-        <input
-          id={id}
-          name={name}
-          required={required}
-          maxLength={maxLength}
-          defaultValue={startsNew ? defaultValue : ""}
-          placeholder={placeholder}
-          className="field field-sm"
-          autoComplete="off"
-          autoFocus={!startsNew}
-        />
-      </div>
-    );
+  function focus(key: string) {
+    requestAnimationFrame(() => inputs.current.get(key)?.focus());
+  }
+  function update(key: string, name: string) {
+    setRows((prev) => prev.map((r) => (r.key === key ? { ...r, name } : r)));
+  }
+  function insertAfter(index: number, names: string[]) {
+    const added = names.slice(0, TEMPLATE_LIMITS.items - rows.length).map((name) => ({ key: nextRowKey(), name }));
+    if (added.length === 0) return;
+    setRows((prev) => [...prev.slice(0, index + 1), ...added, ...prev.slice(index + 1)]);
+    focus(added[added.length - 1].key);
+  }
+  function remove(index: number) {
+    if (rows.length === 1) {
+      update(rows[0].key, "");
+      focus(rows[0].key);
+      return;
+    }
+    // Focus moves to the row above (or below, when removing the first).
+    const target = rows[index - 1] ?? rows[index + 1];
+    setRows((prev) => prev.filter((_, i) => i !== index));
+    focus(target.key);
+  }
+  function move(index: number, by: -1 | 1) {
+    const j = index + by;
+    if (j < 0 || j >= rows.length) return;
+    setRows((prev) => {
+      const next = [...prev];
+      [next[index], next[j]] = [next[j], next[index]];
+      return next;
+    });
   }
 
+  const ROW_BUTTON =
+    "rounded px-1.5 py-1 text-xs font-medium text-gs-gray hover:bg-gs-light hover:text-gs-black disabled:cursor-not-allowed disabled:opacity-30";
+
   return (
-    <div className="flex flex-col gap-1">
-      <label htmlFor={id} className={LABEL}>{label}</label>
-      <Select
-        id={id}
-        name={name}
-        required={required}
-        value={picked}
-        onChange={(e) => {
-          if (e.target.value === NEW_VALUE) setIsNew(true);
-          else setPicked(e.target.value);
-        }}
-        className="field field-sm w-full"
-      >
-        {required ? (
-          <option value="" disabled>{choosePrompt}</option>
-        ) : (
-          <option value="">{noneLabel}</option>
-        )}
-        {options.map((o) => (
-          <option key={o} value={o}>{o}</option>
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-baseline justify-between gap-2">
+        <label htmlFor={`${idPrefix}-item-0`} className={LABEL}>Sub-tasks</label>
+        <span className="text-xs text-gs-gray">
+          {filled} sub-task{filled === 1 ? "" : "s"} · Enter adds a row, or paste a list
+        </span>
+      </div>
+      <ol className="flex flex-col gap-1.5">
+        {rows.map((r, i) => (
+          <li key={r.key} className="group flex items-center gap-1.5">
+            <span className="w-5 shrink-0 text-right text-xs tabular-nums text-gs-gray">{i + 1}.</span>
+            <input
+              ref={(el) => {
+                if (el) inputs.current.set(r.key, el);
+                else inputs.current.delete(r.key);
+              }}
+              id={`${idPrefix}-item-${i}`}
+              name="item"
+              value={r.name}
+              maxLength={TEMPLATE_LIMITS.item}
+              onChange={(e) => update(r.key, e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault(); // never submits the form
+                  if (!full) insertAfter(i, [""]);
+                } else if (e.key === "Backspace" && r.name === "" && rows.length > 1) {
+                  e.preventDefault();
+                  remove(i);
+                }
+              }}
+              onPaste={(e) => {
+                const lines = e.clipboardData
+                  .getData("text")
+                  .split(/\r?\n/)
+                  .map((l) => l.trim())
+                  .filter(Boolean);
+                if (lines.length < 2) return; // a single line pastes normally
+                e.preventDefault();
+                if (r.name.trim() === "") {
+                  update(r.key, lines[0]);
+                  insertAfter(i, lines.slice(1));
+                } else {
+                  insertAfter(i, lines);
+                }
+              }}
+              placeholder={i === 0 ? "e.g. Keyword research" : `Sub-task ${i + 1}`}
+              aria-label={`Sub-task ${i + 1}`}
+              autoComplete="off"
+              className="field field-sm min-w-0 flex-1"
+            />
+            <span className="flex shrink-0 items-center">
+              <button type="button" onClick={() => move(i, -1)} disabled={i === 0} aria-label={`Move sub-task ${i + 1} up`} className={ROW_BUTTON}>
+                ↑
+              </button>
+              <button
+                type="button"
+                onClick={() => move(i, 1)}
+                disabled={i === rows.length - 1}
+                aria-label={`Move sub-task ${i + 1} down`}
+                className={ROW_BUTTON}
+              >
+                ↓
+              </button>
+              <button type="button" onClick={() => remove(i)} aria-label={`Remove sub-task ${i + 1}`} className={ROW_BUTTON}>
+                ✕
+              </button>
+            </span>
+          </li>
         ))}
-        <option value={NEW_VALUE}>{addLabel}</option>
-      </Select>
+      </ol>
+      <div className="flex items-center gap-3 pl-6">
+        <button
+          type="button"
+          onClick={() => insertAfter(rows.length - 1, [""])}
+          disabled={full}
+          className="text-xs font-medium text-gs-red hover:underline disabled:cursor-not-allowed disabled:text-gs-gray disabled:no-underline"
+        >
+          + Add sub-task
+        </button>
+        {full && <span className="text-xs text-gs-gray">At most {TEMPLATE_LIMITS.items} sub-tasks.</span>}
+      </div>
     </div>
   );
 }
 
-/** The fields every template form shares. `withName` adds the task name and instructions. */
+/** The fields of the add and edit forms: the sprint name and its sub-tasks. */
 function TemplateFields({
   defaults,
-  categories,
-  owners,
   idPrefix,
-  withName = true,
 }: {
-  defaults: Defaults;
-  categories: string[];
-  owners: string[];
+  defaults: Partial<Pick<EditorTemplate, "name" | "items">>;
   idPrefix: string;
-  withName?: boolean;
 }) {
   return (
-    <div className="grid gap-3 sm:grid-cols-2">
-      {withName && (
-        <div className="flex flex-col gap-1 sm:col-span-2">
-          <label htmlFor={`${idPrefix}-name`} className={LABEL}>Task name</label>
-          <input
-            id={`${idPrefix}-name`}
-            name="name"
-            required
-            maxLength={TEMPLATE_LIMITS.name}
-            defaultValue={defaults.name ?? ""}
-            placeholder="e.g. Monthly performance report"
-            className="field field-sm"
-            autoFocus
-          />
-        </div>
-      )}
-      {/* Remounts when the category list changes, so a category just created becomes a pickable choice. */}
-      <PickOrTypeField
-        key={`${categories.length}:${defaults.category ?? ""}`}
-        id={`${idPrefix}-category`}
-        name="category"
-        label="Category"
-        newLabel="New category"
-        addLabel="+ New category…"
-        choosePrompt="Choose a category…"
-        placeholder="e.g. Monthly reporting"
-        maxLength={TEMPLATE_LIMITS.category}
-        options={categories}
-        defaultValue={defaults.category ?? ""}
-      />
-      <PickOrTypeField
-        key={`owner:${owners.length}:${defaults.defaultOwnerLabel ?? ""}`}
-        id={`${idPrefix}-owner`}
-        name="defaultOwnerLabel"
-        label="Suggested owner (optional)"
-        newLabel="Suggested owner (optional)"
-        addLabel="+ Someone else…"
-        noneLabel="None"
-        placeholder="e.g. Content Writer — a label, not a person"
-        maxLength={TEMPLATE_LIMITS.owner}
-        options={owners}
-        defaultValue={defaults.defaultOwnerLabel ?? ""}
-      />
+    <div className="flex flex-col gap-3">
       <div className="flex flex-col gap-1">
-        <label htmlFor={`${idPrefix}-frequency`} className={LABEL}>How often</label>
-        <Select
-          id={`${idPrefix}-frequency`}
-          name="frequency"
+        <label htmlFor={`${idPrefix}-name`} className={LABEL}>Sprint name</label>
+        <input
+          id={`${idPrefix}-name`}
+          name="name"
           required
-          defaultValue={defaults.frequency ?? "MONTHLY"}
-          className="field field-sm w-full"
-        >
-          {FREQUENCY_VALUES.map((f) => (
-            <option key={f} value={f}>{FREQUENCY_LABEL[f]}</option>
-          ))}
-        </Select>
+          maxLength={TEMPLATE_LIMITS.name}
+          defaultValue={defaults.name ?? ""}
+          placeholder="e.g. Monthly SEO sprint"
+          className="field field-sm"
+          autoComplete="off"
+          autoFocus
+        />
+        <p className="text-xs text-gs-gray">Added to a project as one task with this name, with the sub-tasks below inside it.</p>
       </div>
-      <div className="flex flex-col gap-1">
-        <label htmlFor={`${idPrefix}-priority`} className={LABEL}>Priority</label>
-        <Select
-          id={`${idPrefix}-priority`}
-          name="priority"
-          defaultValue={defaults.priority ?? "MEDIUM"}
-          className="field field-sm w-full"
-        >
-          {PRIORITY_VALUES.map((p) => (
-            <option key={p} value={p}>{PRIORITY_LABEL[p]}</option>
-          ))}
-        </Select>
-      </div>
-      <label className="flex items-start gap-2 text-sm sm:col-span-2">
-        <input type="checkbox" name="assignToLead" defaultChecked={defaults.assignToLead ?? false} className="mt-0.5 h-4 w-4" />
-        <span>
-          Assign to the group&apos;s Lead when added
-          <span className="block text-xs text-gs-gray">Otherwise the task arrives unassigned, for the Lead to allocate.</span>
-        </span>
-      </label>
-      {withName && (
-        <div className="flex flex-col gap-1 sm:col-span-2">
-          <label htmlFor={`${idPrefix}-instructions`} className={LABEL}>Instructions (optional)</label>
-          <textarea
-            id={`${idPrefix}-instructions`}
-            name="instructions"
-            rows={3}
-            maxLength={TEMPLATE_LIMITS.instructions}
-            defaultValue={defaults.instructions ?? ""}
-            placeholder="How to do it, links, checklists… Copied into each task's description."
-            className="field field-sm"
-          />
-        </div>
-      )}
+      <SubtaskList idPrefix={idPrefix} initial={defaults.items ?? []} />
     </div>
   );
 }
@@ -275,6 +210,8 @@ function Chevron({ open }: { open: boolean }) {
   );
 }
 
+const ASSIGN_NOTE = "The task and every sub-task go to the group's Lead, who hands them out.";
+
 export function TemplatesEditor({
   podId,
   teamName,
@@ -290,37 +227,26 @@ export function TemplatesEditor({
   // succession never has a click ignored while an earlier one is still saving.
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [query, setQuery] = useState("");
-  const [mode, setMode] = useState<"one" | "many" | null>(null);
+  const [adding, setAdding] = useState(false);
+  // Bumped after each template is added, so the form starts empty for the next one.
+  const [addKey, setAddKey] = useState(0);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [renaming, setRenaming] = useState<string | null>(null);
-  const [lastCategory, setLastCategory] = useState("");
-  const [bulkCount, setBulkCount] = useState(0);
-  const [collapsed, setCollapsed] = useState<Set<string>>(
-    () => new Set(templates.length > COLLAPSE_ABOVE ? templates.map((t) => t.category) : []),
-  );
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
 
-  const categories = useMemo(() => [...new Set(templates.map((t) => t.category))], [templates]);
-  const owners = useMemo(
-    () => [...new Set(templates.map((t) => t.defaultOwnerLabel).filter((o): o is string => !!o))].sort(),
-    [templates],
-  );
   const hiddenCount = templates.filter((t) => !t.active).length;
+  const subtaskCount = templates.reduce((n, t) => n + t.items.length, 0);
 
   const q = query.trim().toLowerCase();
-  const grouped = useMemo(() => {
-    const map = new Map<string, EditorTemplate[]>();
-    for (const t of templates) {
-      if (
-        q &&
-        ![t.name, t.category, t.instructions ?? "", t.defaultOwnerLabel ?? ""].some((s) => s.toLowerCase().includes(q))
-      ) {
-        continue;
-      }
-      map.set(t.category, [...(map.get(t.category) ?? []), t]);
-    }
-    return [...map.entries()];
-  }, [templates, q]);
-  const allCollapsed = categories.length > 0 && categories.every((c) => collapsed.has(c));
+  const visible = useMemo(
+    () =>
+      q
+        ? templates.filter((t) =>
+            [t.name, ...t.items].some((s) => s.toLowerCase().includes(q)),
+          )
+        : templates,
+    [templates, q],
+  );
+  const allExpanded = templates.length > 0 && templates.every((t) => expanded.has(t.id));
 
   function run(rowId: string, fn: () => Promise<unknown>, done?: string) {
     setBusy((prev) => new Set(prev).add(rowId));
@@ -341,18 +267,18 @@ export function TemplatesEditor({
     });
   }
 
-  function toggle(category: string) {
-    setCollapsed((prev) => {
+  function toggle(id: string) {
+    setExpanded((prev) => {
       const next = new Set(prev);
-      if (next.has(category)) next.delete(category);
-      else next.add(category);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
       return next;
     });
   }
 
-  const addOne = createTaskTemplate.bind(null, podId);
-  const addMany = createTaskTemplatesBulk.bind(null, podId);
-  const rename = renameTaskTemplateCategory.bind(null, podId);
+  const addTemplate = createTaskTemplate.bind(null, podId);
+  const ACTION =
+    "rounded px-1.5 py-0.5 font-medium text-gs-gray hover:bg-gs-light hover:text-gs-black disabled:cursor-not-allowed disabled:opacity-30";
 
   return (
     <div className="mt-4">
@@ -364,316 +290,214 @@ export function TemplatesEditor({
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search templates…"
+              placeholder="Search templates and sub-tasks…"
               aria-label="Search templates"
-              className="field field-sm w-full sm:w-64"
+              className="field field-sm w-full sm:w-72"
             />
           )}
           <p className="text-xs text-gs-gray">
             {templates.length} {templates.length === 1 ? "template" : "templates"}
-            {categories.length > 0 && ` · ${categories.length} ${categories.length === 1 ? "category" : "categories"}`}
+            {subtaskCount > 0 && ` · ${subtaskCount} sub-task${subtaskCount === 1 ? "" : "s"}`}
             {hiddenCount > 0 && ` · ${hiddenCount} hidden`}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {categories.length > 1 && !q && (
+          {templates.length > 1 && !q && (
             <button
               type="button"
-              onClick={() => setCollapsed(allCollapsed ? new Set() : new Set(categories))}
+              onClick={() => setExpanded(allExpanded ? new Set() : new Set(templates.map((t) => t.id)))}
               className="btn btn-secondary btn-sm"
             >
-              {allCollapsed ? "Expand all" : "Collapse all"}
+              {allExpanded ? "Collapse all" : "Expand all"}
             </button>
           )}
           <button
             type="button"
-            onClick={() => setMode(mode === "many" ? null : "many")}
-            className="btn btn-secondary btn-sm"
-            aria-expanded={mode === "many"}
-          >
-            + Add several
-          </button>
-          <button
-            type="button"
-            onClick={() => setMode(mode === "one" ? null : "one")}
+            onClick={() => setAdding((v) => !v)}
             className="btn btn-primary btn-sm"
-            aria-expanded={mode === "one"}
+            aria-expanded={adding}
           >
             + Add template
           </button>
         </div>
       </div>
 
-      {/* Add one */}
-      {mode === "one" && (
+      {/* Add */}
+      {adding && (
         <ActionForm
-          action={addOne}
+          key={addKey}
+          action={addTemplate}
           successMessage="Template added."
-          onSubmit={(e) => setLastCategory(String(new FormData(e.currentTarget).get("category") ?? ""))}
+          onSuccess={() => setAddKey((k) => k + 1)}
           className="mt-3 rounded-xl border border-gs-gray/20 bg-white p-4 shadow-sm"
         >
           <p className="mb-3 text-sm font-semibold">New template for {teamName}</p>
-          <TemplateFields defaults={{ category: lastCategory }} categories={categories} owners={owners} idPrefix="new" />
-          <div className="mt-4 flex items-center gap-2">
+          <TemplateFields defaults={{}} idPrefix={`new-${addKey}`} />
+          <div className="mt-4 flex flex-wrap items-center gap-2">
             <SubmitButton pendingLabel="Adding…" className="btn btn-primary btn-sm">Add template</SubmitButton>
-            <button type="button" onClick={() => setMode(null)} className="btn btn-secondary btn-sm">Close</button>
-            <span className="text-xs text-gs-gray">The form stays open so you can add the next one.</span>
-          </div>
-        </ActionForm>
-      )}
-
-      {/* Add several */}
-      {mode === "many" && (
-        <ActionForm
-          action={addMany}
-          onSuccess={() => {
-            setMode(null);
-            setBulkCount(0);
-          }}
-          className="mt-3 rounded-xl border border-gs-gray/20 bg-white p-4 shadow-sm"
-        >
-          <p className="text-sm font-semibold">Add several templates to {teamName}</p>
-          <p className="mb-3 text-xs text-gs-gray">
-            One task per line, e.g. pasted from a spreadsheet column. They all share the settings below; you can edit
-            any of them afterwards.
-          </p>
-          <div className="flex flex-col gap-1">
-            <label htmlFor="bulk-names" className={LABEL}>Tasks, one per line</label>
-            <textarea
-              id="bulk-names"
-              name="names"
-              rows={6}
-              required
-              autoFocus
-              onChange={(e) => setBulkCount(new Set(e.target.value.split(/\r?\n/).map((l) => l.trim().toLowerCase()).filter(Boolean)).size)}
-              placeholder={"Keyword research\nOn-page audit\nMonthly report"}
-              className="field field-sm font-mono text-[13px]"
-            />
-          </div>
-          <div className="mt-3">
-            <TemplateFields defaults={{}} categories={categories} owners={owners} idPrefix="bulk" withName={false} />
-          </div>
-          <div className="mt-4 flex items-center gap-2">
-            <SubmitButton pendingLabel="Adding…" disabled={bulkCount === 0} className="btn btn-primary btn-sm">
-              {bulkCount > 0 ? `Add ${bulkCount} template${bulkCount === 1 ? "" : "s"}` : "Add templates"}
-            </SubmitButton>
-            <button type="button" onClick={() => setMode(null)} className="btn btn-secondary btn-sm">Cancel</button>
-            {bulkCount > TEMPLATE_LIMITS.bulk && (
-              <span className="text-xs text-gs-red">At most {TEMPLATE_LIMITS.bulk} at a time.</span>
-            )}
+            <button type="button" onClick={() => setAdding(false)} className="btn btn-secondary btn-sm">Close</button>
+            <span className="text-xs text-gs-gray">{ASSIGN_NOTE}</span>
           </div>
         </ActionForm>
       )}
 
       {/* Empty states */}
-      {templates.length === 0 && mode === null && (
+      {templates.length === 0 && !adding && (
         <div className="mt-4 rounded-xl border border-dashed border-gs-gray/30 bg-white p-8 text-center">
           <p className="text-sm font-medium">No templates for {teamName} yet</p>
           <p className="mx-auto mt-1 max-w-md text-sm text-gs-gray">
-            Add the team&apos;s standard tasks one at a time, or paste a whole list with “Add several”. Group them in
-            categories such as “Monthly reporting” or “Onboarding”.
+            A template is a sprint&apos;s worth of work: give it a name such as “Monthly SEO sprint” and list its
+            sub-tasks. Adding it to a project creates the task and its sub-tasks in one go, assigned to the group&apos;s
+            Lead.
           </p>
         </div>
       )}
-      {templates.length > 0 && grouped.length === 0 && (
+      {templates.length > 0 && visible.length === 0 && (
         <p className="mt-4 rounded-xl border border-gs-gray/15 bg-white p-6 text-sm text-gs-gray">No templates match “{query}”.</p>
       )}
 
-      {/* Categories */}
-      <div className="mt-4 flex flex-col gap-3">
-        {grouped.map(([category, items]) => {
-          const open = !!q || !collapsed.has(category);
-          const all = templates.filter((t) => t.category === category);
-          const hidden = all.filter((t) => !t.active).length;
-          return (
-            <section key={category} className="overflow-hidden rounded-xl border border-gs-gray/15 bg-white shadow-sm">
-              <div className="flex flex-wrap items-center gap-2 px-4 py-2.5">
-                <button
-                  type="button"
-                  onClick={() => toggle(category)}
-                  aria-expanded={open}
-                  disabled={!!q}
-                  className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                >
-                  <Chevron open={open} />
-                  <span className="truncate text-sm font-semibold">{category}</span>
-                  <span className="rounded-full bg-gs-light px-2 py-0.5 text-[11px] font-semibold tabular-nums text-gs-gray">
-                    {q ? `${items.length} of ${all.length}` : all.length}
-                  </span>
-                  {hidden > 0 && <span className="text-xs text-gs-gray">{hidden} hidden</span>}
-                </button>
-                {open && renaming !== category && (
+      {/* Templates */}
+      {visible.length > 0 && (
+        <ul className="mt-4 overflow-hidden rounded-xl border border-gs-gray/15 bg-white shadow-sm">
+          {visible.map((t, n) => {
+            const index = templates.findIndex((a) => a.id === t.id);
+            const rowBusy = busy.has(t.id);
+            const open = !!q || expanded.has(t.id);
+            const border = n > 0 ? "border-t border-gs-gray/10" : "";
+
+            if (editingId === t.id) {
+              return (
+                <li key={t.id} className={`${border} bg-gs-light/40 px-4 py-3`}>
+                  <ActionForm
+                    action={updateTaskTemplate.bind(null, t.id)}
+                    successMessage="Template saved."
+                    onSuccess={() => setEditingId(null)}
+                  >
+                    <TemplateFields defaults={t} idPrefix={`edit-${t.id}`} />
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                      <SubmitButton pendingLabel="Saving…" className="btn btn-primary btn-sm">Save</SubmitButton>
+                      <button type="button" onClick={() => setEditingId(null)} className="btn btn-secondary btn-sm">
+                        Cancel
+                      </button>
+                      <span className="text-xs text-gs-gray">
+                        {t.usedCount > 0
+                          ? `Changes apply to tasks added from now on; the ${t.usedCount} already created stay as they are.`
+                          : ASSIGN_NOTE}
+                      </span>
+                    </div>
+                  </ActionForm>
+                </li>
+              );
+            }
+
+            return (
+              <li
+                key={t.id}
+                aria-busy={rowBusy}
+                className={`${border} transition-opacity ${t.active ? "" : "bg-gs-light/40"} ${rowBusy ? "opacity-50" : ""}`}
+              >
+                <div className="flex flex-wrap items-start gap-x-3 gap-y-2 px-4 py-2.5 sm:flex-nowrap">
                   <button
                     type="button"
-                    onClick={() => setRenaming(category)}
-                    className="text-xs font-medium text-gs-gray hover:text-gs-black hover:underline"
+                    onClick={() => toggle(t.id)}
+                    aria-expanded={open}
+                    disabled={!!q}
+                    className={`flex min-w-0 flex-1 basis-60 items-start gap-2 text-left ${t.active ? "" : "opacity-60"}`}
                   >
-                    Rename
+                    <span className="mt-0.5">
+                      <Chevron open={open} />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-sm font-medium leading-snug">
+                        {t.name}
+                        {!t.active && (
+                          <span className="ml-2 rounded-full border border-gs-gray/30 px-1.5 py-px text-[10px] font-semibold uppercase text-gs-gray">
+                            Hidden
+                          </span>
+                        )}
+                      </span>
+                      <span className="mt-0.5 block text-xs text-gs-gray">
+                        {t.items.length} sub-task{t.items.length === 1 ? "" : "s"}
+                        {t.usedCount > 0 && ` · Used ${t.usedCount}×`}
+                      </span>
+                    </span>
                   </button>
-                )}
-              </div>
-
-              {renaming === category && (
-                <ActionForm
-                  action={rename}
-                  onSuccess={() => setRenaming(null)}
-                  className="flex flex-wrap items-end gap-2 border-t border-gs-gray/10 bg-gs-light/40 px-4 py-3"
-                >
-                  <input type="hidden" name="from" value={category} />
-                  <div className="flex min-w-0 flex-1 flex-col gap-1">
-                    <label htmlFor={`rename-${category}`} className={LABEL}>
-                      New name (type an existing category’s name to merge the two)
-                    </label>
-                    <input
-                      id={`rename-${category}`}
-                      name="to"
-                      required
-                      maxLength={TEMPLATE_LIMITS.category}
-                      defaultValue={category}
-                      list="rename-categories"
-                      className="field field-sm"
-                      autoFocus
-                      autoComplete="off"
-                    />
-                    <datalist id="rename-categories">
-                      {categories.filter((c) => c !== category).map((c) => (
-                        <option key={c} value={c} />
-                      ))}
-                    </datalist>
+                  <div className="flex shrink-0 items-center gap-1 text-xs">
+                    <button
+                      type="button"
+                      title="Move up"
+                      aria-label={`Move ${t.name} up`}
+                      disabled={rowBusy || !!q || index === 0}
+                      onClick={() => run(t.id, () => moveTaskTemplate(t.id, "up"))}
+                      className={ACTION}
+                    >
+                      ↑
+                    </button>
+                    <button
+                      type="button"
+                      title="Move down"
+                      aria-label={`Move ${t.name} down`}
+                      disabled={rowBusy || !!q || index === templates.length - 1}
+                      onClick={() => run(t.id, () => moveTaskTemplate(t.id, "down"))}
+                      className={ACTION}
+                    >
+                      ↓
+                    </button>
+                    <button type="button" disabled={rowBusy} onClick={() => setEditingId(t.id)} className={ACTION}>
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      disabled={rowBusy}
+                      onClick={() =>
+                        run(
+                          t.id,
+                          () => setTaskTemplateActive(t.id, !t.active),
+                          t.active ? `Hidden: “${t.name}” no longer shows when adding tasks.` : `“${t.name}” is shown again.`,
+                        )
+                      }
+                      className={ACTION}
+                    >
+                      {t.active ? "Hide" : "Show"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={rowBusy}
+                      onClick={() => {
+                        const note =
+                          t.usedCount > 0
+                            ? t.usedCount === 1
+                              ? "\n\nThe task already created from it stays as it is."
+                              : `\n\nThe ${t.usedCount} tasks already created from it stay as they are.`
+                            : "";
+                        if (window.confirm(`Delete the template “${t.name}” and its ${t.items.length} sub-tasks?${note}`)) {
+                          run(t.id, () => deleteTaskTemplate(t.id), "Template deleted.");
+                        }
+                      }}
+                      className="rounded px-1.5 py-0.5 font-medium text-gs-red hover:bg-gs-red/5 disabled:cursor-not-allowed disabled:opacity-30"
+                    >
+                      Delete
+                    </button>
                   </div>
-                  <SubmitButton pendingLabel="Saving…" className="btn btn-primary btn-sm">Save</SubmitButton>
-                  <button type="button" onClick={() => setRenaming(null)} className="btn btn-secondary btn-sm">Cancel</button>
-                </ActionForm>
-              )}
-
-              {open && (
-                <ul>
-                  {items.map((t) => {
-                    const index = all.findIndex((a) => a.id === t.id);
-                    const rowBusy = busy.has(t.id);
-                    const ACTION =
-                      "rounded px-1.5 py-0.5 font-medium text-gs-gray hover:bg-gs-light hover:text-gs-black disabled:cursor-not-allowed disabled:opacity-30";
-                    if (editingId === t.id) {
-                      return (
-                        <li key={t.id} className="border-t border-gs-gray/10 bg-gs-light/40 px-4 py-3">
-                          <ActionForm
-                            action={updateTaskTemplate.bind(null, t.id)}
-                            successMessage="Template saved."
-                            onSuccess={() => setEditingId(null)}
-                          >
-                            <TemplateFields defaults={t} categories={categories} owners={owners} idPrefix={`edit-${t.id}`} />
-                            <div className="mt-3 flex flex-wrap items-center gap-2">
-                              <SubmitButton pendingLabel="Saving…" className="btn btn-primary btn-sm">Save</SubmitButton>
-                              <button type="button" onClick={() => setEditingId(null)} className="btn btn-secondary btn-sm">
-                                Cancel
-                              </button>
-                              {t.usedCount > 0 && (
-                                <span className="text-xs text-gs-gray">
-                                  Changes apply to tasks added from now on; the {t.usedCount} already created stay as they are.
-                                </span>
-                              )}
-                            </div>
-                          </ActionForm>
-                        </li>
-                      );
-                    }
-                    return (
+                </div>
+                {open && (
+                  <ol className="list-decimal pb-3 pl-14 pr-4 text-sm marker:text-xs marker:text-gs-gray">
+                    {t.items.map((item, i) => (
                       <li
-                        key={t.id}
-                        aria-busy={rowBusy}
-                        className={`flex flex-wrap items-start gap-x-3 gap-y-2 border-t border-gs-gray/10 px-4 py-2.5 transition-opacity sm:flex-nowrap ${
-                          t.active ? "" : "bg-gs-light/40"
-                        } ${rowBusy ? "opacity-50" : ""}`}
+                        key={`${i}:${item}`}
+                        className={`py-0.5 ${q && item.toLowerCase().includes(q) ? "font-medium text-gs-black" : "text-gs-black/80"}`}
                       >
-                        <div className={`min-w-0 flex-1 basis-60 ${t.active ? "" : "opacity-60"}`}>
-                          <p className="text-sm leading-snug">
-                            {t.name}
-                            {!t.active && (
-                              <span className="ml-2 rounded-full border border-gs-gray/30 px-1.5 py-px text-[10px] font-semibold uppercase text-gs-gray">
-                                Hidden
-                              </span>
-                            )}
-                          </p>
-                          {t.instructions && <p className="mt-0.5 line-clamp-2 text-xs text-gs-gray">{t.instructions}</p>}
-                          <p className="mt-0.5 text-xs text-gs-gray">
-                            {FREQUENCY_LABEL[t.frequency]}
-                            {t.defaultOwnerLabel && ` · ${t.defaultOwnerLabel}`}
-                            {t.assignToLead ? " · Goes to the Lead" : " · Unassigned"}
-                            {t.usedCount > 0 && ` · Used ${t.usedCount}×`}
-                          </p>
-                        </div>
-                        <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${PRIORITY_STYLE[t.priority]}`}>
-                          {PRIORITY_LABEL[t.priority]}
-                        </span>
-                        <div className="flex shrink-0 items-center gap-1 text-xs">
-                          <button
-                            type="button"
-                            title="Move up"
-                            aria-label={`Move ${t.name} up`}
-                            disabled={rowBusy || !!q || index === 0}
-                            onClick={() => run(t.id, () => moveTaskTemplate(t.id, "up"))}
-                            className={ACTION}
-                          >
-                            ↑
-                          </button>
-                          <button
-                            type="button"
-                            title="Move down"
-                            aria-label={`Move ${t.name} down`}
-                            disabled={rowBusy || !!q || index === all.length - 1}
-                            onClick={() => run(t.id, () => moveTaskTemplate(t.id, "down"))}
-                            className={ACTION}
-                          >
-                            ↓
-                          </button>
-                          <button
-                            type="button"
-                            disabled={rowBusy}
-                            onClick={() => setEditingId(t.id)}
-                            className={ACTION}
-                          >
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            disabled={rowBusy}
-                            onClick={() =>
-                              run(
-                                t.id,
-                                () => setTaskTemplateActive(t.id, !t.active),
-                                t.active ? `Hidden: “${t.name}” no longer shows when adding tasks.` : `“${t.name}” is shown again.`,
-                              )
-                            }
-                            className={ACTION}
-                          >
-                            {t.active ? "Hide" : "Show"}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={rowBusy}
-                            onClick={() => {
-                              const note =
-                                t.usedCount > 0
-                                  ? `\n\nThe ${t.usedCount} task${t.usedCount === 1 ? "" : "s"} already created from it stay as they are.`
-                                  : "";
-                              if (window.confirm(`Delete the template “${t.name}”?${note}`)) {
-                                run(t.id, () => deleteTaskTemplate(t.id), "Template deleted.");
-                              }
-                            }}
-                            className="rounded px-1.5 py-0.5 font-medium text-gs-red hover:bg-gs-red/5 disabled:cursor-not-allowed disabled:opacity-30"
-                          >
-                            Delete
-                          </button>
-                        </div>
+                        {item}
                       </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </section>
-          );
-        })}
-      </div>
+                    ))}
+                    {t.items.length === 0 && <li className="list-none text-xs text-gs-gray">No sub-tasks — edit to add some.</li>}
+                  </ol>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </div>
   );
 }

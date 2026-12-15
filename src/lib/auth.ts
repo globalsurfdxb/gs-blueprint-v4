@@ -5,6 +5,7 @@ import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/session";
 import { resolvePermissions } from "@/lib/access/roles";
+import { loadRoleGrants } from "@/lib/access/role-grants";
 import type { Prisma } from "@/generated/prisma/client";
 
 export async function verifyCredentials(email: string, password: string) {
@@ -17,21 +18,30 @@ export async function verifyCredentials(email: string, password: string) {
   return user;
 }
 
-/** What a user is loaded with to run permission checks on them (roles with their cluster, pod and pod restriction,
- * and Permission Sets). */
+/** What a user is loaded with to run permission checks on them (roles with their cluster, pod, pod restriction and
+ * custom role, and Permission Sets). */
 const ACCESS_INCLUDE = {
-  roles: { include: { cluster: true, pod: true, restrictedPods: { select: { podId: true } } } },
+  roles: {
+    include: {
+      cluster: true,
+      pod: true,
+      restrictedPods: { select: { podId: true } },
+      customRole: { select: { name: true, permissions: { select: { permission: true } } } },
+    },
+  },
   accessRoleGrants: { include: { accessRole: { include: { permissions: { select: { permission: true } } } } } },
 } satisfies Prisma.UserInclude;
 type AccessUserRow = Prisma.UserGetPayload<{ include: typeof ACCESS_INCLUDE }>;
 
-function toAccessUser(user: AccessUserRow, rolePermissionRows: { role: string; permission: string }[]) {
-  // Flat, account-level permissions: what the user's base role grants (Admin → Roles & Permissions)
-  // plus every assigned Permission Set, with any stale key dropped. Admin needs none — isAdmin passes
-  // every check on its own.
+function toAccessUser(user: AccessUserRow, grants: Awaited<ReturnType<typeof loadRoleGrants>>) {
+  // Flat, account-level permissions: what the user's role grants (a custom role's own permissions, or the
+  // built-in role's, plus the Permission Sets switched on for that role — Admin → Roles & Permissions) and
+  // every Permission Set assigned to them personally, with any stale key dropped. Admin needs none — isAdmin
+  // passes every check on its own.
   const grantedPermissions = resolvePermissions(
     user.roles,
-    rolePermissionRows,
+    grants.rolePermissionRows,
+    grants.roleSetLinks,
     user.accessRoleGrants.flatMap((g) => g.accessRole.permissions.map((p) => p.permission)),
   );
 
@@ -53,14 +63,14 @@ export const getCurrentUser = cache(async () => {
   const session = await verifySessionToken(token);
   if (!session) return null;
 
-  // The role → permission table is tiny (at most one row per role per catalog permission), so it is
-  // read whole, in parallel with the user, rather than after it.
-  const [user, rolePermissionRows] = await Promise.all([
+  // What each role grants is tiny (see loadRoleGrants), so it is read whole, in parallel with the user,
+  // rather than after it.
+  const [user, grants] = await Promise.all([
     prisma.user.findUnique({ where: { id: session.userId }, include: ACCESS_INCLUDE }),
-    prisma.rolePermission.findMany({ select: { role: true, permission: true } }),
+    loadRoleGrants(),
   ]);
   if (!user || !user.isActive) return null;
-  return toAccessUser(user, rolePermissionRows);
+  return toAccessUser(user, grants);
 });
 
 export type CurrentUser = NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>;
@@ -71,9 +81,9 @@ export type CurrentUser = NonNullable<Awaited<ReturnType<typeof getCurrentUser>>
  * send these objects to the browser: they carry the full user row.
  */
 export async function loadUsersForAccessChecks(where: Prisma.UserWhereInput): Promise<CurrentUser[]> {
-  const [users, rolePermissionRows] = await Promise.all([
+  const [users, grants] = await Promise.all([
     prisma.user.findMany({ where: { AND: [where, { isActive: true }] }, include: ACCESS_INCLUDE }),
-    prisma.rolePermission.findMany({ select: { role: true, permission: true } }),
+    loadRoleGrants(),
   ]);
-  return users.map((u) => toAccessUser(u, rolePermissionRows));
+  return users.map((u) => toAccessUser(u, grants));
 }

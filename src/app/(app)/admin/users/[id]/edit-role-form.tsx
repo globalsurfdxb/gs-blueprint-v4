@@ -4,6 +4,8 @@ import { useState } from "react";
 import { ActionForm } from "@/components/action-form";
 import { SaveButton } from "@/components/save-button";
 import { Select } from "@/components/select";
+import { customRoleOption } from "@/lib/user-roles";
+import { RoleSelect, baseRoleOf, type CustomRoleOption } from "../role-select";
 
 type ClusterWithPods = {
   id: string;
@@ -11,54 +13,44 @@ type ClusterWithPods = {
   pods: { id: string; name: string }[];
 };
 
-const ROLE_OPTIONS = [
-  { value: "ADMIN", label: "Admin" },
-  { value: "CLUSTER_HEAD", label: "Cluster Head" },
-  { value: "LEAD", label: "Lead" },
-  { value: "ACCOUNT_CLIENT_SERVICES", label: "Account/Client Services" },
-  { value: "CONTRIBUTOR", label: "Contributor" },
-  { value: "ACCOUNTANT", label: "Accountant" },
-];
-
 // Cross-cutting roles, like Admin — not tied to any cluster or pod.
 const UNSCOPED_ROLES = ["ADMIN", "ACCOUNTANT"];
 
 export function EditRoleForm({
   clusters,
+  customRoles = [],
   defaults,
   action,
 }: {
   clusters: ClusterWithPods[];
-  defaults: { role: string; clusterId: string | null; podId: string | null; restrictedPodIds?: string[] };
+  customRoles?: CustomRoleOption[];
+  defaults: {
+    role: string;
+    customRoleId?: string | null;
+    clusterId: string | null;
+    podId: string | null;
+    restrictedPodIds?: string[];
+  };
   action: (formData: FormData) => void;
 }) {
-  const [role, setRole] = useState(defaults.role);
+  const [role, setRole] = useState(defaults.customRoleId ? customRoleOption(defaults.customRoleId) : defaults.role);
   const [clusterId, setClusterId] = useState<string>(defaults.clusterId ?? "");
 
+  // A custom role asks for exactly what the built-in role it is based on asks for.
+  const base = baseRoleOf(role, customRoles);
   const selectedCluster = clusters.find((c) => c.id === clusterId);
-  const needsCluster = !UNSCOPED_ROLES.includes(role);
+  const needsCluster = !UNSCOPED_ROLES.includes(base);
   // ACS may be cluster-less (PRD v1.26): a view-only coordinator (Dependency Tracker).
-  const clusterOptional = role === "ACCOUNT_CLIENT_SERVICES";
-  const canHavePod = role === "LEAD" || role === "CONTRIBUTOR";
-  const isClusterHead = role === "CLUSTER_HEAD";
+  const clusterOptional = base === "ACCOUNT_CLIENT_SERVICES";
+  const canHavePod = base === "LEAD" || base === "CONTRIBUTOR";
+  const isClusterHead = base === "CLUSTER_HEAD";
   const restrictedPodIds = defaults.restrictedPodIds ?? [];
 
   return (
     <ActionForm action={action} successMessage="Role updated." className="flex flex-wrap items-end gap-3">
       <div className="flex flex-col gap-1.5">
         <label className="text-xs font-medium text-gs-gray">Role</label>
-        <Select
-          name="role"
-          value={role}
-          onChange={(e) => setRole(e.target.value)}
-          className="field"
-        >
-          {ROLE_OPTIONS.map((r) => (
-            <option key={r.value} value={r.value}>
-              {r.label}
-            </option>
-          ))}
-        </Select>
+        <RoleSelect value={role} onChange={setRole} customRoles={customRoles} className="field" />
       </div>
 
       {needsCluster && (

@@ -7,7 +7,8 @@ import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { isAdmin } from "@/lib/permissions";
-import { ROLE_VALUES, clusterIsOptional, isUnscopedRole } from "@/lib/user-roles";
+import { clusterIsOptional, isUnscopedRole } from "@/lib/user-roles";
+import { resolveRoleChoice } from "@/lib/access/role-choice";
 import { runAction } from "@/lib/run-action";
 
 async function requireAdmin() {
@@ -23,7 +24,6 @@ const createUserSchema = z.object({
   email: z.string().email("Enter a valid email."),
   password: z.string().min(8, "Password must be at least 8 characters."),
   location: z.enum(["DUBAI", "INDIA"]),
-  role: z.enum(ROLE_VALUES, { message: "A role is required." }),
   clusterId: z.string().optional(),
   podId: z.string().optional(),
 });
@@ -37,14 +37,16 @@ export async function createUser(formData: FormData) {
     email: formData.get("email"),
     password: formData.get("password"),
     location: formData.get("location"),
-    role: formData.get("role"),
     clusterId: formData.get("clusterId") || undefined,
     podId: formData.get("podId") || undefined,
   });
   if (!parsed.success) {
     throw new Error(parsed.error.issues[0]?.message ?? "Invalid input.");
   }
-  if (!clusterIsOptional(parsed.data.role) && !parsed.data.clusterId) {
+  // A built-in role, or a custom role — stored as its base role plus the custom role's id. Every cluster/pod
+  // rule below follows the base role.
+  const { role, customRoleId } = await resolveRoleChoice(formData.get("role"));
+  if (!clusterIsOptional(role) && !parsed.data.clusterId) {
     throw new Error("A cluster is required for this role.");
   }
 
@@ -56,7 +58,7 @@ export async function createUser(formData: FormData) {
   // Pod restriction (multi-select) only applies to Cluster Head — the checklist is only
   // ever rendered for that role, but guard here too in case of a stale/tampered submit.
   const restrictedPodIds =
-    parsed.data.role === "CLUSTER_HEAD" ? formData.getAll("restrictedPodIds").map(String).filter(Boolean) : [];
+    role === "CLUSTER_HEAD" ? formData.getAll("restrictedPodIds").map(String).filter(Boolean) : [];
 
   // Permission Sets ticked on the form, granted in the same create so the user never exists without them.
   const accessRoleIds = [...new Set(formData.getAll("accessRoleIds").map(String).filter(Boolean))];
@@ -76,8 +78,9 @@ export async function createUser(formData: FormData) {
       location: parsed.data.location,
       roles: {
         create: {
-          role: parsed.data.role,
-          clusterId: isUnscopedRole(parsed.data.role) ? null : parsed.data.clusterId ?? null,
+          role,
+          customRoleId,
+          clusterId: isUnscopedRole(role) ? null : parsed.data.clusterId ?? null,
           podId: parsed.data.podId ?? null,
           ...(restrictedPodIds.length > 0
             ? { restrictedPods: { create: restrictedPodIds.map((podId) => ({ podId })) } }
@@ -171,24 +174,13 @@ export async function updateUser(userId: string, formData: FormData) {
   });
 }
 
-const roleSchema = z
-  .object({
-    role: z.enum(ROLE_VALUES),
-    clusterId: z.string().nullable(),
-    podId: z.string().nullable(),
-  })
-  .refine(
-    (data) => {
-      if (isUnscopedRole(data.role)) return data.clusterId === null; // Admin/Accountant: never scoped
-      if (data.role === "ACCOUNT_CLIENT_SERVICES") return true; // ACS: cluster optional (coordinator)
-      return data.clusterId !== null; // Cluster Head, Lead, Contributor: cluster required
-    },
-    {
-      message:
-        "Admin and Accountant can't be scoped to a cluster; Cluster Head, Lead and Contributor each require one.",
-      path: ["clusterId"],
-    },
-  );
+/** Admin/Accountant are never scoped; ACS may have no cluster (coordinator); Cluster Head, Lead and Contributor need
+ * one. `role` is the built-in role, or a custom role's base. */
+function clusterRuleHolds(role: string, clusterId: string | null) {
+  if (isUnscopedRole(role)) return clusterId === null;
+  if (role === "ACCOUNT_CLIENT_SERVICES") return true;
+  return clusterId !== null;
+}
 
 /**
  * Every user holds exactly one role (enforced by a unique constraint on
@@ -202,30 +194,31 @@ export async function changeUserRole(userId: string, userRoleId: string, formDat
   const rawClusterId = formData.get("clusterId");
   const rawPodId = formData.get("podId");
 
-  const parsed = roleSchema.safeParse({
-    role: formData.get("role"),
-    clusterId: rawClusterId ? String(rawClusterId) : null,
-    podId: rawPodId ? String(rawPodId) : null,
-  });
-  if (!parsed.success) {
-    throw new Error(parsed.error.issues[0]?.message ?? "Invalid role assignment.");
+  // A built-in role, or a custom role — stored as its base role plus the custom role's id.
+  const { role, customRoleId } = await resolveRoleChoice(formData.get("role"));
+  const requestedClusterId = rawClusterId ? String(rawClusterId) : null;
+  if (!clusterRuleHolds(role, requestedClusterId)) {
+    throw new Error(
+      "Admin and Accountant can't be scoped to a cluster; Cluster Head, Lead and Contributor each require one.",
+    );
   }
 
-  const clusterId = isUnscopedRole(parsed.data.role) ? null : parsed.data.clusterId;
-  const podId = parsed.data.podId;
+  const clusterId = isUnscopedRole(role) ? null : requestedClusterId;
+  const podId = rawPodId ? String(rawPodId) : null;
 
   // Pod restriction (multi-select) only applies to Cluster Head — clear any existing rows
   // first (role edited in place, never a fresh row) and only re-create them if the role
   // being saved is still Cluster Head, so switching away from it drops the restriction too.
   const restrictedPodIds =
-    parsed.data.role === "CLUSTER_HEAD" ? formData.getAll("restrictedPodIds").map(String).filter(Boolean) : [];
+    role === "CLUSTER_HEAD" ? formData.getAll("restrictedPodIds").map(String).filter(Boolean) : [];
 
   await prisma.$transaction([
     prisma.userRolePod.deleteMany({ where: { userRoleId } }),
     prisma.userRole.update({
       where: { id: userRoleId },
       data: {
-        role: parsed.data.role,
+        role,
+        customRoleId,
         clusterId,
         podId,
         ...(restrictedPodIds.length > 0
@@ -236,6 +229,7 @@ export async function changeUserRole(userId: string, userRoleId: string, formDat
   ]);
 
   revalidatePath(`/admin/users/${userId}`);
+  revalidatePath("/admin/roles", "layout");
   });
 }
 

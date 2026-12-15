@@ -181,6 +181,7 @@ model User {
   backupsCreated       Backup[]            @relation("BackupCreatedBy")
   accessRoleGrants     UserAccessRole[]
   accessRolesCreated   AccessRole[]        @relation("AccessRoleCreatedBy")
+  customRolesCreated   CustomRole[]        @relation("CustomRoleCreatedBy")
 
   @@map("users")
 }
@@ -201,6 +202,60 @@ model RolePermission {
   @@map("role_permissions")
 }
 
+// ---------- Custom roles (admin-created, each based on a built-in role) ----------
+// A role an Admin adds under Admin → Roles & Permissions, e.g. "QA Tester" based on Contributor. It
+// takes its team/cluster authority and its cluster/pod scoping from `baseRole` (a user holding it has
+// UserRole.role = baseRole, so every relational check in permissions.ts treats them as that role), and
+// has its OWN account-wide permissions instead of the base role's role_permissions rows. Never based on
+// ADMIN: an Admin already holds every permission.
+model CustomRole {
+  id          String                 @id @default(cuid())
+  name        String                 @unique
+  description String?
+  baseRole    RoleName               @map("base_role")
+  createdById String?                @map("created_by_id")
+  createdBy   User?                  @relation("CustomRoleCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime               @default(now()) @map("created_at")
+  updatedAt   DateTime               @updatedAt @map("updated_at")
+  permissions CustomRolePermission[]
+  userRoles   UserRole[]
+  setLinks    RoleAccessRole[]
+
+  @@map("custom_roles")
+}
+
+// A Permission Set switched on for a whole role (Admin → Roles & Permissions → a role). Everyone holding
+// the role gets the set's permissions on top of the role's own, exactly like the role's own permissions:
+// a cluster-less Account/Client Services user gets neither. Exactly one of `role` (a built-in role;
+// applies only to people on that built-in role, not to custom roles based on it) and `customRoleId` is
+// set — enforced by a CHECK constraint in the migration.
+model RoleAccessRole {
+  id           String      @id @default(cuid())
+  role         RoleName?
+  customRoleId String?     @map("custom_role_id")
+  customRole   CustomRole? @relation(fields: [customRoleId], references: [id], onDelete: Cascade)
+  accessRoleId String      @map("access_role_id")
+  accessRole   AccessRole  @relation(fields: [accessRoleId], references: [id], onDelete: Cascade)
+  createdAt    DateTime    @default(now()) @map("created_at")
+
+  @@unique([role, accessRoleId])
+  @@unique([customRoleId, accessRoleId])
+  @@index([accessRoleId])
+  @@map("role_access_roles")
+}
+
+// One permission key held by a custom role — a catalog key, validated in code like the other
+// permission tables. Stale keys are ignored at read time.
+model CustomRolePermission {
+  id           String     @id @default(cuid())
+  customRoleId String     @map("custom_role_id")
+  customRole   CustomRole @relation(fields: [customRoleId], references: [id], onDelete: Cascade)
+  permission   String
+
+  @@unique([customRoleId, permission])
+  @@map("custom_role_permissions")
+}
+
 // ---------- Access Roles (admin-managed permission sets, AWS-IAM-style) ----------
 // A named bundle of flat, account-level PERMISSIONS (see src/lib/access/catalog.ts) that an Admin
 // assigns to users. Purely additive over the base-role engine: a grant only ever WIDENS access.
@@ -214,6 +269,7 @@ model AccessRole {
   updatedAt   DateTime               @updatedAt @map("updated_at")
   permissions AccessRolePermission[]
   grants      UserAccessRole[]
+  roleLinks   RoleAccessRole[]
 
   @@map("access_roles")
 }
@@ -289,35 +345,51 @@ model Pod {
 }
 
 // Task Templates (began as the SEO Task Catalog, v1.30). Each team (pod) keeps its own library of
-// standard tasks, managed in Settings → Task Templates by Admin and by whoever holds "Manage Task
-// Templates" for that team (Leads and Cluster Heads by default). Anyone who may create tasks in a
-// project picks from it to bulk-create real Tasks into a Task Group, optionally straight into a Sprint.
-// The created Tasks are ordinary Tasks, independent of the template afterwards.
+// templates, managed in Settings → Task Templates by Admin and by whoever holds "Manage Task Templates"
+// for that team (Leads and Cluster Heads by default). A template is a named piece of work (shown as the
+// "sprint name") with its sub-tasks. Adding it to a project creates one task with that name, its items as
+// sub-tasks, all assigned to the group's Lead — optionally straight into a Sprint. The created Tasks are
+// ordinary Tasks, independent of the template afterwards.
 model TaskTemplate {
   id                String                @id @default(cuid())
   podId             String                @map("pod_id")
   pod               Pod                   @relation(fields: [podId], references: [id], onDelete: Cascade)
-  category          String                // grouping header, e.g. "SEO Audit (Baseline)"
-  name              String                // the task itself, e.g. "Technical SEO audit"
-  frequency         TaskTemplateFrequency
-  // Advisory only — the team's own owner label (e.g. "Technical SEO"), NOT an app role. Shown as a
-  // hint on the template and copied into the created task's description.
-  defaultOwnerLabel String?               @map("default_owner_label")
-  // On: a task created from this template is assigned to the target group's Lead. Off: it is left
-  // unassigned for the Lead to allocate. (Replaces the old "SEO Team Lead" owner-label rule.)
-  assignToLead      Boolean               @default(false) @map("assign_to_lead")
-  // Optional how-to, copied onto each task created from the template.
-  instructions      String?
-  priority          TaskPriority          @default(MEDIUM)
+  // The main task's name when the template is added, e.g. "Monthly SEO sprint". Unique per team (checked
+  // case-insensitively by the actions).
+  name              String
   sortOrder         Int                   @default(0) @map("sort_order")
   active            Boolean               @default(true)
   createdAt         DateTime              @default(now()) @map("created_at")
   updatedAt         DateTime              @updatedAt @map("updated_at")
 
+  // Legacy: templates were single tasks grouped by category until migration 20261218140000 turned each
+  // category into one template with sub-tasks, and "How often" and the suggested owner were retired in
+  // 20261218150000. These columns are no longer read or written; they stay only so the release before keeps
+  // working while the migrations run ahead of the deploy. Drop them later.
+  frequency         TaskTemplateFrequency @default(MONTHLY)
+  defaultOwnerLabel String?               @map("default_owner_label")
+  category          String                @default("")
+  assignToLead      Boolean               @default(false) @map("assign_to_lead")
+  instructions      String?
+  priority          TaskPriority          @default(MEDIUM)
+
+  items TaskTemplateItem[]
   tasks Task[]
 
-  @@index([podId, active, category, sortOrder])
+  @@index([podId, active, sortOrder])
   @@map("task_templates")
+}
+
+// One sub-task of a Task Template, in the order it is created.
+model TaskTemplateItem {
+  id         String       @id @default(cuid())
+  templateId String       @map("template_id")
+  template   TaskTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  name       String
+  sortOrder  Int          @default(0) @map("sort_order")
+
+  @@index([templateId, sortOrder])
+  @@map("task_template_items")
 }
 
 // One role per user (each optionally scoped to a cluster and/or pod) — `userId` is unique
@@ -332,6 +404,11 @@ model UserRole {
   cluster   Cluster? @relation(fields: [clusterId], references: [id])
   podId     String?  @map("pod_id")
   pod       Pod?     @relation(fields: [podId], references: [id])
+  // Set when the user holds a custom role; `role` is then that custom role's baseRole. Null = the
+  // built-in role named by `role`. Restrict: a custom role in use can't be deleted until its people
+  // are moved to another role (Admin → Roles & Permissions does that in the same step).
+  customRoleId String?     @map("custom_role_id")
+  customRole   CustomRole? @relation(fields: [customRoleId], references: [id], onDelete: Restrict)
   createdAt DateTime @default(now()) @map("created_at")
 
   // Optional pod restriction for a CLUSTER_HEAD role only — empty means full-cluster
@@ -339,6 +416,7 @@ model UserRole {
   // Admin/Accountant/ACS are never pod-scoped).
   restrictedPods UserRolePod[]
 
+  @@index([customRoleId])
   @@map("user_roles")
 }
 

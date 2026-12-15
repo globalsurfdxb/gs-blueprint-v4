@@ -2,15 +2,7 @@ import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { ChangePasswordForm } from "./change-password-form";
 import { PageHeader } from "@/components/page-header";
-
-const ROLE_LABELS: Record<string, string> = {
-  ADMIN: "Admin",
-  CLUSTER_HEAD: "Cluster Head",
-  LEAD: "Lead",
-  ACCOUNT_CLIENT_SERVICES: "Account/Client Services",
-  CONTRIBUTOR: "Contributor",
-  ACCOUNTANT: "Accountant",
-};
+import { roleLabel } from "@/lib/user-roles";
 
 const LOCATION_LABELS: Record<string, string> = {
   DUBAI: "Dubai",
@@ -22,7 +14,7 @@ export default async function ProfilePage() {
   if (!user) redirect("/login");
 
   const roleLines = user.roles.map((r) =>
-    [ROLE_LABELS[r.role] ?? r.role, r.cluster?.name, r.pod?.name].filter(Boolean).join(" · "),
+    [roleLabel(r), r.cluster?.name, r.pod?.name].filter(Boolean).join(" · "),
   );
 
   return (

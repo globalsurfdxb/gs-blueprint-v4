@@ -28,9 +28,42 @@ import crypto from "node:crypto";
 import { Client } from "pg";
 import { decryptBackup } from "../src/lib/backup-crypto";
 
-const SUPPORTED_VERSIONS = [1, 2];
+const SUPPORTED_VERSIONS = [1, 2, 3];
 /** A database with rows in any of these is live, not freshly migrated. */
 const LIVE_DATA_TABLES = ["users", "clients", "projects", "tasks"];
+
+/**
+ * Backups made before task templates had sub-tasks (no taskTemplateItems) hold one row per task, grouped by
+ * category. Steps 2-4 of migration 20261218140000_task_template_subtasks, run after those rows are restored: each
+ * category becomes one template whose sub-tasks are its tasks. Keep the two in step.
+ */
+const CONVERT_FLAT_TASK_TEMPLATES = `
+INSERT INTO "task_templates" (
+    "id", "pod_id", "name", "frequency", "default_owner_label", "sort_order", "active",
+    "created_at", "updated_at", "category", "assign_to_lead", "priority"
+)
+SELECT
+    'tpl' || md5("pod_id" || ':' || "category"), "pod_id", "category",
+    mode() WITHIN GROUP (ORDER BY "frequency"), mode() WITHIN GROUP (ORDER BY "default_owner_label"),
+    (row_number() OVER (PARTITION BY "pod_id" ORDER BY "category") - 1)::int,
+    bool_or("active"), min("created_at"), CURRENT_TIMESTAMP, "category", true, 'MEDIUM'
+FROM "task_templates"
+GROUP BY "pod_id", "category";
+
+INSERT INTO "task_template_items" ("id", "template_id", "name", "sort_order")
+SELECT 'tti' || md5(o."id"), n."id", o."name",
+    (row_number() OVER (PARTITION BY n."id" ORDER BY o."sort_order", o."name", o."id") - 1)::int
+FROM "task_templates" o
+JOIN "task_templates" n ON n."id" = 'tpl' || md5(o."pod_id" || ':' || o."category")
+WHERE o."id" <> n."id" AND (o."active" OR NOT n."active");
+
+UPDATE "tasks" SET "source_template_id" = NULL
+WHERE "source_template_id" IN (
+    SELECT "id" FROM "task_templates" WHERE "id" <> 'tpl' || md5("pod_id" || ':' || "category")
+);
+
+DELETE FROM "task_templates" WHERE "id" <> 'tpl' || md5("pod_id" || ':' || "category");
+`;
 
 type Row = Record<string, unknown>;
 type Fk = { table: string; refTable: string; columns: string[]; refColumns: string[] };
@@ -310,6 +343,17 @@ async function restore(db: Client) {
       console.log(`  ${t.padEnd(28)} ${String(actual).padStart(6)}${actual === expected ? "" : `  ✗ expected ${expected}`}`);
     }
     if (mismatch) throw new Error("Row counts after the restore don't match the backup.");
+
+    // An older file's flat task templates (one row per task, by category) become templates with sub-tasks.
+    if ((tables.get("task_templates")?.rows.length ?? 0) > 0 && !tables.has("task_template_items")) {
+      await db.query(CONVERT_FLAT_TASK_TEMPLATES);
+      const { rows } = await db.query<{ t: string; i: string }>(
+        `select (select count(*) from task_templates)::text as t, (select count(*) from task_template_items)::text as i`,
+      );
+      notes.push(
+        `task templates from this older backup were converted to the current format: ${rows[0].t} templates with ${rows[0].i} sub-tasks`,
+      );
+    }
 
     if (dryRun) {
       await db.query("ROLLBACK");

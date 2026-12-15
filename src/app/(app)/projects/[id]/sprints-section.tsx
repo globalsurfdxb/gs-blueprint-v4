@@ -7,7 +7,8 @@ import { SprintProgress } from "@/components/sprint-progress";
 import { KanbanBoard, type ViewTask } from "@/components/task-views";
 import { TaskDrawerProvider, useTaskDrawer } from "@/components/task-drawer";
 import type { SprintCounts } from "@/lib/sprint-dashboard";
-import { NewSprintTemplates, SprintTemplatesButton } from "./catalog-button";
+import { SprintTemplatesButton } from "./catalog-button";
+import { useSprintNameField } from "./sprint-name-field";
 import type { SprintTemplateTeam } from "@/lib/task-templates";
 
 /** A team on this project whose Task Templates can go straight into a sprint. */
@@ -414,21 +415,25 @@ function SprintPanel({
   );
 }
 
-/** The "+ New Sprint" form. Templates and existing tasks can be ticked in the same step, so a new sprint is
+/** The "+ New Sprint" form. The name suggests the project's task templates — picking one adds its sub-tasks as the
+ * sprint's tasks (see useSprintNameField) — and existing tasks can be ticked in the same step, so a new sprint is
  * created already holding the work that belongs in it. */
 function NewSprintForm({
+  projectId,
   candidates,
-  templateGroups,
   action,
   onDone,
 }: {
+  projectId: string;
   candidates: SprintCandidate[];
-  templateGroups: SprintTemplateGroup[];
   action: (formData: FormData) => void;
   onDone: () => void;
 }) {
   const [withTasks, setWithTasks] = useState(false);
-  const [templateCount, setTemplateCount] = useState(0);
+  const { field: nameField, summary, taskCount: templateCount } = useSprintNameField({
+    projectId,
+    inputId: "new-sprint-name",
+  });
   const submit = (taskCount: number) => {
     const n = taskCount + templateCount;
     return (
@@ -447,8 +452,8 @@ function NewSprintForm({
     >
       <div className="flex flex-wrap items-end gap-3">
         <div className="flex flex-col gap-1">
-          <label className="text-xs font-medium text-gs-gray">Name</label>
-          <input name="name" placeholder="Sprint 1" required className="field field-sm" />
+          <label htmlFor="new-sprint-name" className="text-xs font-medium text-gs-gray">Name</label>
+          {nameField}
         </div>
         <div className="flex flex-col gap-1">
           <label className="text-xs font-medium text-gs-gray">Start</label>
@@ -460,7 +465,7 @@ function NewSprintForm({
         </div>
       </div>
 
-      <NewSprintTemplates teams={templateGroups} onCountChange={setTemplateCount} />
+      {summary}
 
       {candidates.length > 0 && withTasks ? (
         <div className="flex flex-col gap-2">
@@ -558,8 +563,8 @@ export function SprintsSection({
 
       {canManage && creating && (
         <NewSprintForm
+          projectId={projectId}
           candidates={candidates}
-          templateGroups={templateGroups}
           action={createAction}
           onDone={() => setCreating(false)}
         />

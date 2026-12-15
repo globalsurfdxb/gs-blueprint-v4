@@ -1,9 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { createAccessRole, updateAccessRole, deleteAccessRole } from "@/lib/actions/access-roles";
-import { PermissionGrid, type CatalogGroup } from "./permission-grid";
+import { PermissionGrid, type CatalogGroup } from "../_components/permission-grid";
 
 type SetRow = {
   id: string;
@@ -11,10 +12,12 @@ type SetRow = {
   description: string | null;
   permissions: string[];
   userCount: number;
+  /** Roles the set is switched on for. */
+  roleNames: string[];
 };
 
-// Name | Permissions | Users | action — shared by the header row and every set row.
-const ROW_GRID = "md:grid md:grid-cols-[minmax(0,15rem)_minmax(0,1fr)_5rem_6rem] md:items-center md:gap-4";
+// Name | Permissions | Given to | action — shared by the header row and every set row.
+const ROW_GRID = "md:grid md:grid-cols-[minmax(0,15rem)_minmax(0,1fr)_11rem_6rem] md:items-center md:gap-4";
 
 function NameAndDescriptionFields({ name, description }: { name?: string; description?: string | null }) {
   return (
@@ -88,9 +91,16 @@ function SetListRow({ set, catalog }: { set: SetRow; catalog: CatalogGroup[] }) 
             <span className="text-xs text-gs-gray">No permissions yet</span>
           )}
         </div>
-        <p className="text-xs tabular-nums text-gs-gray md:text-right">
-          {set.userCount} {set.userCount === 1 ? "user" : "users"}
-        </p>
+        <div className="text-xs text-gs-gray md:text-right">
+          {set.roleNames.length > 0 && (
+            <p className="truncate" title={set.roleNames.join(", ")}>
+              Roles: <span className="text-gs-black">{set.roleNames.join(", ")}</span>
+            </p>
+          )}
+          <p className="tabular-nums">
+            {set.userCount} {set.userCount === 1 ? "person" : "people"} directly
+          </p>
+        </div>
         <div className="md:text-right">
           {!editing && (
             <button type="button" onClick={() => setEditing(true)} className="btn btn-secondary btn-sm">
@@ -121,8 +131,9 @@ function SetListRow({ set, catalog }: { set: SetRow; catalog: CatalogGroup[] }) 
               if (
                 !confirm(
                   `Delete the "${set.name}" permission set?` +
+                    (set.roleNames.length > 0 ? ` It will be switched off for ${set.roleNames.join(", ")}.` : "") +
                     (set.userCount > 0
-                      ? ` ${set.userCount} ${set.userCount === 1 ? "user" : "users"} will lose the permissions it grants.`
+                      ? ` ${set.userCount} ${set.userCount === 1 ? "person loses" : "people lose"} the permissions it gave them directly.`
                       : ""),
                 )
               ) {
@@ -147,8 +158,11 @@ export function AccessRolesAdmin({ roles, catalog }: { roles: SetRow[]; catalog:
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="max-w-2xl text-sm text-gs-gray">
-          Extra permissions for individuals, on top of their role. A set only ever adds access. Assign sets on each
-          person&apos;s user page, or when creating a user.
+          Switch a set on for everyone with a role from that role&apos;s page in{" "}
+          <Link href="/admin/roles" className="text-gs-red hover:underline">
+            Roles &amp; Permissions
+          </Link>
+          , or for one person from their user page.
         </p>
         {!creating && (
           <button type="button" onClick={() => setCreating(true)} className="btn btn-primary btn-sm">
@@ -165,7 +179,7 @@ export function AccessRolesAdmin({ roles, catalog }: { roles: SetRow[]; catalog:
         >
           <span>Permission set</span>
           <span>Permissions</span>
-          <span className="text-right">Users</span>
+          <span className="text-right">Given to</span>
           <span />
         </div>
         {roles.length === 0 ? (

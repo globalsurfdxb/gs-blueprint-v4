@@ -7,12 +7,11 @@ import { getCurrentUser } from "@/lib/auth";
 import { isAdmin } from "@/lib/permissions";
 import { runAction } from "@/lib/run-action";
 import { isPermissionKey } from "@/lib/access/catalog";
-import { isEditableRole } from "@/lib/access/roles";
 
-// Admin → Roles & Permissions: the permissions each base role grants (role_permissions) and the
-// admin-managed Access Roles (Permission Sets). Every action here is Admin-only and only ever touches
-// role_permissions and the three access_* tables — it never changes a user's base UserRole or any
-// cluster/pod scoping.
+// Admin → Roles & Permissions → Permission Sets: the admin-managed Access Roles (extra permissions for
+// individual people, on top of their role) and who holds them. Every action here is Admin-only and only
+// ever touches the three access_* tables — it never changes a user's role or any cluster/pod scoping.
+// A role's own permissions are saved by lib/actions/roles.ts.
 
 async function requireAdmin() {
   const user = await getCurrentUser();
@@ -26,40 +25,18 @@ function cleanPermissions(raw: string[]): string[] {
   return [...new Set(raw.filter(isPermissionKey))];
 }
 
-const nameSchema = z.string().trim().min(2, "Give the role a name (at least 2 characters).").max(60);
-const descSchema = z.string().trim().max(200).optional();
+const nameSchema = z
+  .string({ message: "Give the permission set a name." })
+  .trim()
+  .min(2, "Give the permission set a name (at least 2 characters).")
+  .max(60, "Keep the name under 60 characters.");
+const descSchema = z.string().trim().max(200, "Keep the description under 200 characters.").optional();
 
-/**
- * Replace the account-wide permissions of one or more base roles (Admin → Roles & Permissions).
- * The form names each changed role in `role` and sends its permissions as `perm:<ROLE>`; roles not
- * named are left exactly as they are, so two Admins editing different roles don't undo each other.
- * Admin is locked and can't be edited. Takes effect for everyone holding the role from their next
- * page load. All named roles are saved in one transaction; the table lock serialises two saves that
- * arrive at once, so the result is always one complete save, never a mix of both.
- */
-export async function updateRolePermissions(formData: FormData) {
-  return runAction(async () => {
-    await requireAdmin();
-
-    const named = [...new Set(formData.getAll("role").map(String))];
-    if (named.length === 0) throw new Error("There are no changes to save.");
-    if (named.includes("ADMIN")) throw new Error("Admin always has every permission and can't be edited.");
-    const roles = named.filter(isEditableRole);
-    if (roles.length !== named.length) throw new Error("Unknown role.");
-
-    const rows = roles.flatMap((role) =>
-      cleanPermissions(formData.getAll(`perm:${role}`).map(String)).map((permission) => ({ role, permission })),
-    );
-
-    await prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`LOCK TABLE "role_permissions" IN SHARE ROW EXCLUSIVE MODE`;
-      await tx.rolePermission.deleteMany({ where: { role: { in: roles } } });
-      await tx.rolePermission.createMany({ data: rows });
-    });
-
-    revalidatePath("/admin/permission-sets");
-    return { ok: true as const };
-  });
+/** Parse or throw a plain Error with the schema's message, so the Admin sees it (a ZodError shows as a generic failure). */
+function parseField<T>(schema: z.ZodType<T>, value: unknown): T {
+  const result = schema.safeParse(value);
+  if (!result.success) throw new Error(result.error.issues[0]?.message ?? "Invalid input.");
+  return result.data;
 }
 
 /** Create a new Access Role with its initial permission set. */
@@ -67,8 +44,8 @@ export async function createAccessRole(formData: FormData) {
   return runAction(async () => {
     const user = await requireAdmin();
 
-    const name = nameSchema.parse(formData.get("name"));
-    const description = descSchema.parse(formData.get("description") || undefined);
+    const name = parseField(nameSchema, formData.get("name"));
+    const description = parseField(descSchema, formData.get("description") || undefined);
     const permissions = cleanPermissions(formData.getAll("permissions").map(String));
 
     const existing = await prisma.accessRole.findUnique({ where: { name }, select: { id: true } });
@@ -84,7 +61,7 @@ export async function createAccessRole(formData: FormData) {
       select: { id: true },
     });
 
-    revalidatePath("/admin/permission-sets");
+    revalidatePath("/admin/roles", "layout");
     return { ok: true as const, id: role.id };
   });
 }
@@ -95,8 +72,8 @@ export async function updateAccessRole(formData: FormData) {
     await requireAdmin();
 
     const id = z.string().min(1).parse(formData.get("id"));
-    const name = nameSchema.parse(formData.get("name"));
-    const description = descSchema.parse(formData.get("description") || undefined);
+    const name = parseField(nameSchema, formData.get("name"));
+    const description = parseField(descSchema, formData.get("description") || undefined);
     const permissions = cleanPermissions(formData.getAll("permissions").map(String));
 
     const clash = await prisma.accessRole.findUnique({ where: { name }, select: { id: true } });
@@ -111,7 +88,7 @@ export async function updateAccessRole(formData: FormData) {
       }),
     ]);
 
-    revalidatePath("/admin/permission-sets");
+    revalidatePath("/admin/roles", "layout");
     return { ok: true as const };
   });
 }
@@ -123,7 +100,7 @@ export async function deleteAccessRole(formData: FormData) {
     await requireAdmin();
     const id = z.string().min(1).parse(formData.get("id"));
     await prisma.accessRole.delete({ where: { id } });
-    revalidatePath("/admin/permission-sets");
+    revalidatePath("/admin/roles", "layout");
     return { ok: true as const };
   });
 }
@@ -142,7 +119,7 @@ export async function assignAccessRole(formData: FormData) {
     });
 
     revalidatePath(`/admin/users/${userId}`);
-    revalidatePath("/admin/permission-sets");
+    revalidatePath("/admin/roles", "layout");
     return { ok: true as const };
   });
 }
@@ -157,7 +134,7 @@ export async function unassignAccessRole(formData: FormData) {
     await prisma.userAccessRole.deleteMany({ where: { userId, accessRoleId } });
 
     revalidatePath(`/admin/users/${userId}`);
-    revalidatePath("/admin/permission-sets");
+    revalidatePath("/admin/roles", "layout");
     return { ok: true as const };
   });
 }
