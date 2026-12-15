@@ -105,14 +105,13 @@ export function userFilterWhere(f: UserFilters, roleSetLinks: SetRoleLinks = [])
   if (f.location) and.push({ location: f.location });
   if (f.status) and.push({ isActive: f.status === "active" });
 
+  // Permission Sets come with the role, so "has this set" means "holds a role it is switched on for".
   if (f.set === "none") {
-    and.push({ accessRoleGrants: { none: {} } });
     const via = viaRoleWhere(roleSetLinks);
     if (via) and.push({ NOT: via });
   } else if (f.set) {
-    const direct: Prisma.UserWhereInput = { accessRoleGrants: { some: { accessRoleId: f.set } } };
-    const via = viaRoleWhere(roleSetLinks.filter((l) => l.accessRoleId === f.set));
-    and.push(via ? { OR: [direct, via] } : direct);
+    // A set on no role: nobody has it.
+    and.push(viaRoleWhere(roleSetLinks.filter((l) => l.accessRoleId === f.set)) ?? { id: { in: [] } });
   }
 
   return and.length > 0 ? { AND: and } : {};

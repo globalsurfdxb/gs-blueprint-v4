@@ -21,6 +21,7 @@ export function EditRoleForm({
   customRoles = [],
   defaults,
   action,
+  onSuccess,
 }: {
   clusters: ClusterWithPods[];
   customRoles?: CustomRoleOption[];
@@ -32,6 +33,8 @@ export function EditRoleForm({
     restrictedPodIds?: string[];
   };
   action: (formData: FormData) => void;
+  /** After a successful save, e.g. to close the panel it opened in. */
+  onSuccess?: () => void;
 }) {
   const [role, setRole] = useState(defaults.customRoleId ? customRoleOption(defaults.customRoleId) : defaults.role);
   const [clusterId, setClusterId] = useState<string>(defaults.clusterId ?? "");
@@ -47,7 +50,7 @@ export function EditRoleForm({
   const restrictedPodIds = defaults.restrictedPodIds ?? [];
 
   return (
-    <ActionForm action={action} successMessage="Role updated." className="flex flex-wrap items-end gap-3">
+    <ActionForm action={action} successMessage="Role updated." onSuccess={onSuccess} className="flex flex-wrap items-end gap-3">
       <div className="flex flex-col gap-1.5">
         <label className="text-xs font-medium text-gs-gray">Role</label>
         <RoleSelect value={role} onChange={setRole} customRoles={customRoles} className="field" />

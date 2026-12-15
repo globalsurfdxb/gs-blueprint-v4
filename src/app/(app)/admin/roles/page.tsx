@@ -34,7 +34,7 @@ function Chevron() {
   );
 }
 
-function RoleList({ rows, empty }: { rows: Row[]; empty?: React.ReactNode }) {
+function RoleList({ rows }: { rows: Row[] }) {
   return (
     <div className="overflow-hidden rounded-xl border border-gs-gray/15 bg-white shadow-sm">
       <div
@@ -46,77 +46,73 @@ function RoleList({ rows, empty }: { rows: Row[]; empty?: React.ReactNode }) {
         <span>Permissions</span>
         <span />
       </div>
-      {rows.length === 0 ? (
-        <div className="px-5 py-8 text-center text-sm text-gs-gray">{empty}</div>
-      ) : (
-        <ul className="divide-y divide-gs-gray/10">
-          {rows.map((r) => (
-            <li key={r.href} className="relative transition-colors hover:bg-gs-light/40">
-              <div className={`flex flex-wrap items-center gap-x-3 gap-y-1.5 px-5 py-3.5 ${ROW_GRID}`}>
-                <div className="w-full min-w-0 sm:w-auto">
-                  {/* The name's link covers the whole row (after:inset-0), so anywhere on the row opens the role. */}
-                  <Link
-                    href={r.href}
-                    className="text-sm font-semibold text-gs-black after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-gs-red/40"
-                  >
-                    {r.name}
-                  </Link>
-                  <p className="mt-0.5 line-clamp-1 text-xs text-gs-gray">{r.summary}</p>
-                </div>
-                <div>
-                  {r.basedOn ? (
-                    <span className="inline-flex rounded-full bg-sky-50 px-2 py-0.5 text-xs font-medium text-sky-800">
-                      Based on {r.basedOn}
-                    </span>
-                  ) : (
-                    <span className="inline-flex rounded-full bg-gs-light px-2 py-0.5 text-xs text-gs-gray">Built-in</span>
-                  )}
-                </div>
-                <p className="text-xs tabular-nums text-gs-gray sm:text-right sm:text-sm sm:text-gs-black">
-                  {/* Above the row's covering link, so it opens the filtered Users list instead of the role. */}
-                  <Link href={r.usersHref} className="relative z-[1] hover:underline">
-                    {r.people}
-                    <span className="sm:hidden"> {r.people === 1 ? "person" : "people"}</span>
-                  </Link>
-                </p>
-                <div className="flex flex-wrap items-center gap-2 text-xs text-gs-gray">
-                  {r.permissionCount === null ? (
-                    <span className="font-medium text-gs-black">All permissions</span>
-                  ) : (
-                    <>
-                      <span className="flex items-center gap-2">
-                        <span aria-hidden className="h-1.5 w-12 overflow-hidden rounded-full bg-gs-gray/15">
-                          <span
-                            className="block h-full rounded-full bg-gs-red/70"
-                            style={{ width: `${(r.permissionCount / TOTAL_PERMISSIONS) * 100}%` }}
-                          />
-                        </span>
-                        <span className="tabular-nums">
-                          {r.permissionCount} of {TOTAL_PERMISSIONS}
-                        </span>
-                      </span>
-                      {r.setNames.length > 0 && (
-                        <span
-                          className="rounded-full bg-sky-50 px-1.5 py-px text-[10px] font-medium text-sky-800"
-                          title={`Permission Sets: ${r.setNames.join(", ")}`}
-                        >
-                          + {r.setNames.length === 1 ? r.setNames[0] : `${r.setNames.length} sets`}
-                        </span>
-                      )}
-                      {r.changed && (
-                        <span className="rounded-full bg-amber-50 px-1.5 py-px text-[10px] font-medium text-amber-700" title="Differs from the original permissions">
-                          Edited
-                        </span>
-                      )}
-                    </>
-                  )}
-                </div>
-                <Chevron />
+      <ul className="divide-y divide-gs-gray/10">
+        {rows.map((r) => (
+          <li key={r.href} className="relative transition-colors hover:bg-gs-light/40">
+            <div className={`flex flex-wrap items-center gap-x-3 gap-y-1.5 px-5 py-3.5 ${ROW_GRID}`}>
+              <div className="w-full min-w-0 sm:w-auto">
+                {/* The name's link covers the whole row (after:inset-0), so anywhere on the row opens the role. */}
+                <Link
+                  href={r.href}
+                  className="text-sm font-semibold text-gs-black after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-gs-red/40"
+                >
+                  {r.name}
+                </Link>
+                <p className="mt-0.5 line-clamp-1 text-xs text-gs-gray">{r.summary}</p>
               </div>
-            </li>
-          ))}
-        </ul>
-      )}
+              <div>
+                {r.basedOn ? (
+                  <span className="inline-flex rounded-full bg-sky-50 px-2 py-0.5 text-xs font-medium text-sky-800">
+                    Based on {r.basedOn}
+                  </span>
+                ) : (
+                  <span className="inline-flex rounded-full bg-gs-light px-2 py-0.5 text-xs text-gs-gray">Built-in</span>
+                )}
+              </div>
+              <p className="text-xs tabular-nums text-gs-gray sm:text-right sm:text-sm sm:text-gs-black">
+                {/* Above the row's covering link, so it opens the filtered Users list instead of the role. */}
+                <Link href={r.usersHref} className="relative z-[1] hover:underline">
+                  {r.people}
+                  <span className="sm:hidden"> {r.people === 1 ? "person" : "people"}</span>
+                </Link>
+              </p>
+              <div className="flex flex-wrap items-center gap-2 text-xs text-gs-gray">
+                {r.permissionCount === null ? (
+                  <span className="font-medium text-gs-black">All permissions</span>
+                ) : (
+                  <>
+                    <span className="flex items-center gap-2">
+                      <span aria-hidden className="h-1.5 w-12 overflow-hidden rounded-full bg-gs-gray/15">
+                        <span
+                          className="block h-full rounded-full bg-gs-red/70"
+                          style={{ width: `${(r.permissionCount / TOTAL_PERMISSIONS) * 100}%` }}
+                        />
+                      </span>
+                      <span className="tabular-nums">
+                        {r.permissionCount} of {TOTAL_PERMISSIONS}
+                      </span>
+                    </span>
+                    {r.setNames.length > 0 && (
+                      <span
+                        className="rounded-full bg-sky-50 px-1.5 py-px text-[10px] font-medium text-sky-800"
+                        title={`Permission Sets: ${r.setNames.join(", ")}`}
+                      >
+                        + {r.setNames.length === 1 ? r.setNames[0] : `${r.setNames.length} sets`}
+                      </span>
+                    )}
+                    {r.changed && (
+                      <span className="rounded-full bg-amber-50 px-1.5 py-px text-[10px] font-medium text-amber-700" title="Differs from the original permissions">
+                        Edited
+                      </span>
+                    )}
+                  </>
+                )}
+              </div>
+              <Chevron />
+            </div>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -132,7 +128,7 @@ export default async function RolesPage({ searchParams }: { searchParams: Promis
   if (!user || !isAdmin(user)) redirect("/");
   const { deleted } = await searchParams;
 
-  const [rolePermissionRows, builtinCounts, customRoles, setCount, setHolders, setLinks] = await Promise.all([
+  const [rolePermissionRows, builtinCounts, customRoles, setCount, setLinks] = await Promise.all([
     prisma.rolePermission.findMany({ select: { role: true, permission: true } }),
     prisma.userRole.groupBy({
       by: ["role"],
@@ -151,7 +147,6 @@ export default async function RolesPage({ searchParams }: { searchParams: Promis
       },
     }),
     prisma.accessRole.count(),
-    prisma.userAccessRole.groupBy({ by: ["userId"], where: { user: { isActive: true } } }),
     prisma.roleAccessRole.findMany({
       select: { role: true, customRoleId: true, accessRole: { select: { name: true } } },
       orderBy: { accessRole: { name: "asc" } },
@@ -193,7 +188,7 @@ export default async function RolesPage({ searchParams }: { searchParams: Promis
     <div className="page-lg">
       <PageHeader
         title="Roles & Permissions"
-        description="Every person has one role. A role decides what they can do: its permissions apply everywhere, and it covers their own cluster or team. Open a role to change its permissions."
+        description="Every person has one role. A role decides what they can do: its permissions apply everywhere, and it covers their own cluster or team. Open a role to change its permissions, or add one (e.g. a QA Tester based on Contributor) when some people need a different mix."
         actions={
           <Link href="/admin/roles/new" className="btn btn-primary">
             + Add role
@@ -207,35 +202,9 @@ export default async function RolesPage({ searchParams }: { searchParams: Promis
         </div>
       )}
 
-      <section aria-labelledby="builtin-heading" className="mt-6">
-        <h2 id="builtin-heading" className="mb-2 text-sm font-semibold text-gs-black">
-          Built-in roles
-        </h2>
-        <RoleList rows={builtinRows} />
-      </section>
-
-      <section aria-labelledby="custom-heading" className="mt-8">
-        <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-          <h2 id="custom-heading" className="text-sm font-semibold text-gs-black">
-            Custom roles
-          </h2>
-          <p className="text-xs text-gs-gray">Each works like the built-in role it&apos;s based on, with its own permissions.</p>
-        </div>
-        <RoleList
-          rows={customRows}
-          empty={
-            <>
-              <p>No custom roles yet.</p>
-              <p className="mt-1 text-xs">
-                Add one when a group of people needs a different mix of permissions — for example a{" "}
-                <span className="font-medium text-gs-black">QA Tester</span> based on Contributor that can close bugs.
-              </p>
-              <Link href="/admin/roles/new" className="btn btn-secondary btn-sm mt-4">
-                + Add role
-              </Link>
-            </>
-          }
-        />
+      {/* One list: each built-in role, followed by the roles added on top of it ("Based on …"). */}
+      <section aria-label="Roles" className="mt-6">
+        <RoleList rows={builtinRows.flatMap((b) => [b, ...customRows.filter((c) => c.basedOn === b.name)])} />
       </section>
 
       <section
@@ -247,12 +216,11 @@ export default async function RolesPage({ searchParams }: { searchParams: Promis
             Permission Sets
           </h2>
           <p className="mt-0.5 text-xs leading-relaxed text-gs-gray">
-            Named bundles of permissions. Switch a set on for a whole role from the role&apos;s page, or give it to
-            one person from their user page.
+            Named bundles of permissions. Switch a set on for a whole role from the role&apos;s page; everyone with
+            the role gets it.
             <span className="text-gs-black">
               {" "}
-              {setCount} {setCount === 1 ? "set" : "sets"} · on {rolesWithSets} {rolesWithSets === 1 ? "role" : "roles"} ·
-              given to {setHolders.length} {setHolders.length === 1 ? "person" : "people"} directly.
+              {setCount} {setCount === 1 ? "set" : "sets"} · on {rolesWithSets} {rolesWithSets === 1 ? "role" : "roles"}.
             </span>
           </p>
         </div>

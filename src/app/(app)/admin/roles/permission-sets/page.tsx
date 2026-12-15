@@ -8,7 +8,7 @@ import { permissionsByGroup } from "@/lib/access/catalog";
 import { ROLE_LABELS } from "@/lib/user-roles";
 import { AccessRolesAdmin } from "./access-roles-admin";
 
-/** Admin → Roles & Permissions → Permission Sets: named bundles of extra permissions, switched on for roles or given to individuals. */
+/** Admin → Roles & Permissions → Permission Sets: named bundles of permissions, switched on per role. */
 export default async function PermissionSetsPage() {
   const user = await getCurrentUser();
   if (!user || !isAdmin(user)) redirect("/");
@@ -17,7 +17,6 @@ export default async function PermissionSetsPage() {
     orderBy: { name: "asc" },
     include: {
       permissions: { select: { permission: true } },
-      _count: { select: { grants: true } },
       roleLinks: { select: { role: true, customRole: { select: { name: true } } } },
     },
   });
@@ -40,7 +39,6 @@ export default async function PermissionSetsPage() {
             name: r.name,
             description: r.description,
             permissions: r.permissions.map((p) => p.permission),
-            userCount: r._count.grants,
             roleNames: r.roleLinks
               .map((l) => l.customRole?.name ?? (l.role ? ROLE_LABELS[l.role] : ""))
               .filter(Boolean)

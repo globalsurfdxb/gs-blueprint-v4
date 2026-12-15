@@ -118,7 +118,7 @@ export function getNavItems(
     items.push({ label: "Clients", href: "/clients" });
   }
 
-  // Admin pages. Task Templates and the four discipline settings pages can also be granted to
+  // Admin pages. Sprint Templates and the four discipline settings pages can also be granted to
   // non-Admins (role or Permission Set), so each shows to whoever passes its own gate — under
   // "Settings" for them.
   const admin = isAdmin(user);
@@ -128,7 +128,7 @@ export function getNavItems(
     items.push({ label: "Roles & Permissions", href: "/admin/roles", section });
     items.push({ label: "Industries", href: "/admin/industries", section });
   }
-  if (canManageTaskTemplates(user)) items.push({ label: "Task Templates", href: "/admin/task-templates", section });
+  if (canManageTaskTemplates(user)) items.push({ label: "Sprint Templates", href: "/admin/task-templates", section });
   if (canManageContentTypes(user)) items.push({ label: "Content Types", href: "/admin/content-types", section });
   if (canManageBugTracking(user)) items.push({ label: "Bug Tracking", href: "/admin/bug-tracking", section });
   if (canManageContentBody(user)) items.push({ label: "Content Body", href: "/admin/content-body", section });

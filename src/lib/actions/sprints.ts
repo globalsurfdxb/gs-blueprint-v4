@@ -99,6 +99,8 @@ export async function createSprint(projectId: string, formData: FormData) {
   // A sprint named after a template (optional, picked from the name's suggestions): its team's group, checked BEFORE
   // anything is written, with the same gate as "+ Add from templates" (may create tasks for others in this project).
   const templateId = String(formData.get("templateId") ?? "");
+  // The template's tasks ticked in the form; none sent means all of them.
+  const templateItemIds = [...new Set(formData.getAll("templateItemId").map(String).filter(Boolean))];
   let templateGroup: TemplateGroup | null = null;
   if (templateId) {
     templateGroup = await loadTemplateGroup(String(formData.get("templateGroupId") ?? ""));
@@ -121,7 +123,14 @@ export async function createSprint(projectId: string, formData: FormData) {
       },
     });
     const fromTemplate = templateGroup
-      ? await createSprintTasksFromTemplate(tx, { user, group: templateGroup, sprintId: sprint.id, dueDate: sprint.endDate, templateId })
+      ? await createSprintTasksFromTemplate(tx, {
+          user,
+          group: templateGroup,
+          sprintId: sprint.id,
+          dueDate: sprint.endDate,
+          templateId,
+          itemIds: templateItemIds,
+        })
       : null;
     return { sprint, fromTemplate };
   });

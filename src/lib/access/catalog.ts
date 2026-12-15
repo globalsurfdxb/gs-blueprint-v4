@@ -106,9 +106,9 @@ export const PERMISSION_CATALOG: PermissionDef[] = [
   },
   {
     key: PERMISSION.MANAGE_TASK_TEMPLATES,
-    label: "Manage Task Templates",
+    label: "Manage Sprint Templates",
     group: "Settings",
-    description: "Edit their own team's task templates (Cluster Heads: every team in their cluster).",
+    description: "Edit their own team's sprint templates (Cluster Heads: every team in their cluster).",
   },
   {
     key: PERMISSION.QA_CLOSE_BUGS,

@@ -58,7 +58,6 @@ export default async function UsersPage({
     where,
     include: {
       roles: { include: { cluster: true, pod: true, customRole: { select: { name: true } } } },
-      accessRoleGrants: { select: { accessRole: { select: { id: true, name: true } } } },
     },
     orderBy: { name: "asc" },
     skip: pg.skip,
@@ -270,29 +269,18 @@ export default async function UsersPage({
                   </td>
                   <td className="px-4 py-3">
                     {(() => {
-                      // Sets switched on for the role come first (tinted, "via role"), then the person's own.
-                      const direct = new Set(u.accessRoleGrants.map((g) => g.accessRole.id));
-                      const viaRole = u.roles
-                        .flatMap((r) => (roleTakesPermissions(r) ? setLinksOfAssignment(r, roleSetLinks) : []))
-                        .filter((l) => !direct.has(l.accessRoleId));
-                      if (viaRole.length === 0 && direct.size === 0) return <span className="text-gs-gray/60">—</span>;
+                      // The Permission Sets switched on for their role (access comes from the role alone).
+                      const sets = u.roles.flatMap((r) => (roleTakesPermissions(r) ? setLinksOfAssignment(r, roleSetLinks) : []));
+                      if (sets.length === 0) return <span className="text-gs-gray/60">—</span>;
                       return (
                         <div className="flex flex-wrap gap-1">
-                          {viaRole.map((l) => (
+                          {sets.map((l) => (
                             <span
-                              key={`role-${l.accessRoleId}`}
+                              key={l.accessRoleId}
                               title="Comes with their role"
-                              className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-xs text-sky-800"
-                            >
-                              {l.name} <span className="text-sky-700/70">· via role</span>
-                            </span>
-                          ))}
-                          {u.accessRoleGrants.map((g) => (
-                            <span
-                              key={g.accessRole.id}
                               className="rounded-full border border-gs-gray/20 px-2 py-0.5 text-xs text-gs-gray"
                             >
-                              {g.accessRole.name}
+                              {l.name}
                             </span>
                           ))}
                         </div>
