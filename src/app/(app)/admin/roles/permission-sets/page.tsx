@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
-import { isAdmin } from "@/lib/permissions";
+import { isSuperAdmin } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { PageHeader } from "@/components/page-header";
 import { permissionsByGroup } from "@/lib/access/catalog";
@@ -11,7 +11,7 @@ import { AccessRolesAdmin } from "./access-roles-admin";
 /** Admin → Roles & Permissions → Permission Sets: named bundles of permissions, switched on per role. */
 export default async function PermissionSetsPage() {
   const user = await getCurrentUser();
-  if (!user || !isAdmin(user)) redirect("/");
+  if (!user || !isSuperAdmin(user)) redirect("/");
 
   const sets = await prisma.accessRole.findMany({
     orderBy: { name: "asc" },

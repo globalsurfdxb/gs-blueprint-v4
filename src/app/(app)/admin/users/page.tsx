@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
-import { isAdmin } from "@/lib/permissions";
+import { isSuperAdmin } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { PageHeader } from "@/components/page-header";
 import { Pagination, pageWindow, PAGE_SIZE } from "@/components/pagination";
@@ -23,7 +23,7 @@ export default async function UsersPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const currentUser = await getCurrentUser();
-  if (!currentUser || !isAdmin(currentUser)) {
+  if (!currentUser || !isSuperAdmin(currentUser)) {
     redirect("/");
   }
 

@@ -66,7 +66,7 @@ export function RolePermissionsEditor({
           <h2 className="text-sm font-semibold text-gs-black">Permissions</h2>
           <p className="mt-0.5 text-xs text-gs-gray">
             {locked
-              ? "Admin always has every permission. This can't be changed."
+              ? `${roleName} always has every permission. This can't be changed.`
               : `${perms.length} of ${total} switched on${effective > perms.length ? ` · ${effective} including Permission Sets` : ""}`}
           </p>
         </div>

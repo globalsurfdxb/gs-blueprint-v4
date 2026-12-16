@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
-import { isAdmin } from "@/lib/permissions";
+import { isSuperAdmin } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { createUser } from "@/lib/actions/users";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -13,7 +13,7 @@ import { ROLE_LABELS, ROLE_VALUES, customRoleOption } from "@/lib/user-roles";
 
 export default async function NewUserPage() {
   const currentUser = await getCurrentUser();
-  if (!currentUser || !isAdmin(currentUser)) {
+  if (!currentUser || !isSuperAdmin(currentUser)) {
     redirect("/");
   }
 
@@ -40,7 +40,9 @@ export default async function NewUserPage() {
   const roleIncludes = Object.fromEntries([
     ...ROLE_VALUES.map((role) =>
       role === "ADMIN"
-        ? [role, "Every permission."]
+        ? [role, "Every permission, including users, roles and backups."]
+        : role === "MANAGER"
+        ? [role, "Every permission, agency-wide, except users, roles and backups."]
         : [
             role,
             includes(

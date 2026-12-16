@@ -13,7 +13,8 @@ datasource db {
 // ---------- Enums ----------
 
 enum RoleName {
-  ADMIN
+  ADMIN // Shown as "Super Admin": everything, including the controls a Manager doesn't get.
+  MANAGER // Agency-wide like Admin, minus Users & Roles, Roles & Permissions and Backups.
   CLUSTER_HEAD
   LEAD
   ACCOUNT_CLIENT_SERVICES

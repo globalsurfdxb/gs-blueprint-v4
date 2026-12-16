@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Select } from "@/components/select";
+import { isUnscopedRole } from "@/lib/user-roles";
 import { RoleSelect, baseRoleOf, type CustomRoleOption } from "./role-select";
 
 type ClusterWithPods = {
@@ -9,9 +10,6 @@ type ClusterWithPods = {
   name: string;
   pods: { id: string; name: string }[];
 };
-
-// Cross-cutting roles, like Admin — not tied to any cluster or pod.
-const UNSCOPED_ROLES = ["ADMIN", "ACCOUNTANT"];
 
 export function RoleFields({
   clusters,
@@ -29,7 +27,7 @@ export function RoleFields({
   // A custom role asks for exactly what the built-in role it is based on asks for.
   const base = baseRoleOf(role, customRoles);
   const selectedCluster = clusters.find((c) => c.id === clusterId);
-  const needsCluster = !UNSCOPED_ROLES.includes(base);
+  const needsCluster = !isUnscopedRole(base);
   // ACS may be cluster-less (PRD v1.26): a view-only coordinator (Dependency Tracker) with no
   // cluster oversight. The cluster is therefore optional for ACS, still required for the rest.
   const clusterOptional = base === "ACCOUNT_CLIENT_SERVICES";

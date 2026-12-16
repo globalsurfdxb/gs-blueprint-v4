@@ -3,6 +3,7 @@
 
 export const ROLE_VALUES = [
   "ADMIN",
+  "MANAGER",
   "CLUSTER_HEAD",
   "LEAD",
   "ACCOUNT_CLIENT_SERVICES",
@@ -13,7 +14,8 @@ export const ROLE_VALUES = [
 export type RoleValue = (typeof ROLE_VALUES)[number];
 
 export const ROLE_LABELS: Record<RoleValue, string> = {
-  ADMIN: "Admin",
+  ADMIN: "Super Admin",
+  MANAGER: "Manager",
   CLUSTER_HEAD: "Cluster Head",
   LEAD: "Lead",
   ACCOUNT_CLIENT_SERVICES: "Account/Client Services",
@@ -53,7 +55,7 @@ export function parseRoleChoice(value: string): RoleChoice | null {
 }
 
 // Cross-cutting roles, like Admin — not tied to any cluster or pod.
-const UNSCOPED_ROLES: readonly string[] = ["ADMIN", "ACCOUNTANT"];
+const UNSCOPED_ROLES: readonly string[] = ["ADMIN", "MANAGER", "ACCOUNTANT"];
 
 export function isUnscopedRole(role: string) {
   return UNSCOPED_ROLES.includes(role);

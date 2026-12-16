@@ -1,6 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
-import { isAdmin } from "@/lib/permissions";
+import { isSuperAdmin } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { updateUser, setUserPassword, changeUserRole, deleteUser, reassignAndDeleteUser } from "@/lib/actions/users";
 import { UserHeader } from "./user-header";
@@ -20,7 +20,7 @@ import { CoLeadLinksEditor } from "./co-lead-links-editor";
 
 export default async function EditUserPage({ params }: { params: Promise<{ id: string }> }) {
   const currentUser = await getCurrentUser();
-  if (!currentUser || !isAdmin(currentUser)) {
+  if (!currentUser || !isSuperAdmin(currentUser)) {
     redirect("/");
   }
 
@@ -74,7 +74,8 @@ export default async function EditUserPage({ params }: { params: Promise<{ id: s
   // and the Permission Sets switched on for it. Every user holds exactly one role row.
   const roleRow = user.roles[0] ?? null;
   const roleSummary = (r: NonNullable<typeof roleRow>) => {
-    if (r.role === "ADMIN") return "Every permission.";
+    if (r.role === "ADMIN") return "Every permission, including users, roles and backups.";
+    if (r.role === "MANAGER") return "Every permission, agency-wide, except users, roles and backups.";
     if (!roleTakesPermissions(r)) return "No cluster: a Dependency Tracker coordinator, so the role's permissions don't apply.";
     const labels = labelsFor(permissionsOfAssignment(r, rolePermissionRows, roleSetLinks));
     const sets = setLinksOfAssignment(r, roleSetLinks).map((l) => l.name);

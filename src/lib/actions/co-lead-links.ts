@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
-import { isAdmin } from "@/lib/permissions";
+import { isSuperAdmin } from "@/lib/permissions";
 import { notifyUsers } from "@/lib/notifications";
 import { runAction } from "@/lib/run-action";
 import { isCoLeadCandidate } from "@/lib/co-leads";
@@ -14,7 +14,7 @@ import { canCoLeadWith } from "@/lib/co-lead-links";
 
 async function requireAdmin() {
   const user = await getCurrentUser();
-  if (!user || !isAdmin(user)) throw new Error("Only an Admin can change co-Lead links.");
+  if (!user || !isSuperAdmin(user)) throw new Error("Only a Super Admin can change co-Lead links.");
   return user;
 }
 
