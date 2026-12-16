@@ -68,7 +68,7 @@ function viaRoleWhere(links: SetRoleLinks): Prisma.UserWhereInput | null {
     roles: {
       some: {
         OR: or,
-        NOT: [{ role: "ADMIN" }, { role: "ACCOUNT_CLIENT_SERVICES", clusterId: null }],
+        NOT: [{ role: "ADMIN" }, { role: "MANAGER" }, { role: "ACCOUNT_CLIENT_SERVICES", clusterId: null }],
       },
     },
   };

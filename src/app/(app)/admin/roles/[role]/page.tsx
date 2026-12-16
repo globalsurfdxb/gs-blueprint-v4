@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
-import { isAdmin } from "@/lib/permissions";
+import { isSuperAdmin } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { PageHeader } from "@/components/page-header";
 import { PERMISSION_CATALOG, labelsFor, permissionsByGroup } from "@/lib/access/catalog";
@@ -35,7 +35,7 @@ export default async function RolePage({
   searchParams: Promise<{ created?: string }>;
 }) {
   const user = await getCurrentUser();
-  if (!user || !isAdmin(user)) redirect("/");
+  if (!user || !isSuperAdmin(user)) redirect("/");
   const [{ role: slug }, { created }] = await Promise.all([params, searchParams]);
 
   const builtin = roleFromSlug(slug);
@@ -53,7 +53,8 @@ export default async function RolePage({
   const baseRole: RoleValue = builtin ?? custom!.baseRole;
   const roleValue = builtin ?? customRoleOption(custom!.id);
   const name = builtin ? ROLE_LABELS[builtin] : custom!.name;
-  const locked = builtin === "ADMIN";
+  // Super Admin and Manager always hold every permission (what a Manager can't do is fixed in code).
+  const locked = builtin !== null && !isEditableRole(builtin);
   const holders: Prisma.UserRoleWhereInput = builtin ? { role: builtin, customRoleId: null } : { customRoleId: custom!.id };
 
   const [savedRows, holdersList, siblings, allSets, setLinks] = await Promise.all([

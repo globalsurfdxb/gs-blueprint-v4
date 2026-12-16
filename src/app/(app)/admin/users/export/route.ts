@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import ExcelJS from "exceljs";
 import { getCurrentUser } from "@/lib/auth";
-import { isAdmin } from "@/lib/permissions";
+import { isSuperAdmin } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { ROLE_LABELS, ROLE_VALUES, roleLabel } from "@/lib/user-roles";
 import { hasUserFilters, parseUserFilters, userFilterWhere } from "@/lib/user-filters";
@@ -30,7 +30,7 @@ function styleHeader(ws: ExcelJS.Worksheet) {
 export async function GET(req: NextRequest) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
-  if (!isAdmin(user)) return NextResponse.json({ error: "Forbidden." }, { status: 403 });
+  if (!isSuperAdmin(user)) return NextResponse.json({ error: "Forbidden." }, { status: 403 });
 
   const template = req.nextUrl.searchParams.get("template") === "1";
 

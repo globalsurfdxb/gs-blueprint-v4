@@ -34,7 +34,20 @@ function hasRole(user: CurrentUser, role: string, clusterId?: string, podId?: st
   );
 }
 
+/**
+ * Agency-wide authority: a Super Admin (role ADMIN) or a Manager. Every "Admin can" check in the app goes through
+ * here, so a Manager gets all of them. The few things only a Super Admin may do use isSuperAdmin instead.
+ */
 export function isAdmin(user: CurrentUser) {
+  return hasRole(user, "ADMIN") || hasRole(user, "MANAGER");
+}
+
+/**
+ * The Super Admin (role ADMIN, shown as "Super Admin"): the only one who manages people and access — Users & Roles
+ * (adding, importing, exporting and changing users, their roles, passwords and co-Lead links), Roles & Permissions
+ * and Permission Sets — and Backups (they hold every user's password hash). Everything else is isAdmin.
+ */
+export function isSuperAdmin(user: CurrentUser) {
   return hasRole(user, "ADMIN");
 }
 

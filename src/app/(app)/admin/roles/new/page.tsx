@@ -1,18 +1,18 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
-import { isAdmin } from "@/lib/permissions";
+import { isSuperAdmin } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { PageHeader } from "@/components/page-header";
 import { PERMISSION_CATALOG, labelsFor, permissionsByGroup } from "@/lib/access/catalog";
-import { CUSTOM_ROLE_BASES, ROLE_SCOPE, ROLE_SUMMARY, roleFromSlug } from "@/lib/access/roles";
+import { CUSTOM_ROLE_BASES, ROLE_SCOPE, ROLE_SUMMARY, isEditableRole, roleFromSlug } from "@/lib/access/roles";
 import { ROLE_LABELS } from "@/lib/user-roles";
 import { NewRoleForm, type BaseOption } from "./new-role-form";
 
 /** Admin → Roles & Permissions → Add role. `?from=<slug or id>` starts from an existing role (Duplicate). */
 export default async function NewRolePage({ searchParams }: { searchParams: Promise<{ from?: string }> }) {
   const user = await getCurrentUser();
-  if (!user || !isAdmin(user)) redirect("/");
+  if (!user || !isSuperAdmin(user)) redirect("/");
   const { from } = await searchParams;
 
   const [rolePermissionRows, builtinSetLinks, allSets, source] = await Promise.all([
@@ -65,7 +65,7 @@ export default async function NewRolePage({ searchParams }: { searchParams: Prom
     : {
         name: "",
         description: "",
-        baseRole: fromBuiltin && fromBuiltin !== "ADMIN" ? fromBuiltin : "CONTRIBUTOR",
+        baseRole: fromBuiltin && isEditableRole(fromBuiltin) ? fromBuiltin : "CONTRIBUTOR",
         permissions: null,
         setIds: null,
       };

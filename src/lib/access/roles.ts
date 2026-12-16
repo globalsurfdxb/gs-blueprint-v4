@@ -1,4 +1,4 @@
-// Roles as Admin → Roles & Permissions shows them: the six built-in roles plus any custom role an
+// Roles as Admin → Roles & Permissions shows them: the seven built-in roles plus any custom role an
 // Admin adds.
 //
 // Each role has two halves:
@@ -14,16 +14,18 @@
 import { isPermissionKey, PERMISSION, type PermissionKey } from "@/lib/access/catalog";
 import { ROLE_VALUES, type RoleValue } from "@/lib/user-roles";
 
-/** Admin is locked: it always holds every permission, so an Admin can never be locked out. */
-export type EditableRole = Exclude<RoleValue, "ADMIN">;
+/** Super Admin (ADMIN) and Manager are locked: each always holds every permission, so neither can be locked out.
+ * (What a Manager can't do — Users & Roles, Roles & Permissions, Backups — is fixed in code by isSuperAdmin, not by
+ * permissions.) */
+export type EditableRole = Exclude<RoleValue, "ADMIN" | "MANAGER">;
 
-export const EDITABLE_ROLES = ROLE_VALUES.filter((r): r is EditableRole => r !== "ADMIN");
+export const EDITABLE_ROLES = ROLE_VALUES.filter((r): r is EditableRole => r !== "ADMIN" && r !== "MANAGER");
 
 export function isEditableRole(value: string): value is EditableRole {
   return (EDITABLE_ROLES as readonly string[]).includes(value);
 }
 
-/** A custom role can be based on any built-in role except Admin (which already holds everything). */
+/** A custom role can be based on any built-in role except Super Admin and Manager (which already hold everything). */
 export const CUSTOM_ROLE_BASES = EDITABLE_ROLES;
 
 /** Built-in roles in the URL: /admin/roles/cluster-head. Custom roles use their id. */
@@ -37,7 +39,8 @@ export function roleFromSlug(slug: string): RoleValue | null {
 
 /** One line per built-in role: who it is for. Shown in the role list and the "Based on" picker. */
 export const ROLE_SUMMARY: Record<RoleValue, string> = {
-  ADMIN: "Full access to everything, agency-wide.",
+  ADMIN: "Full access to everything, agency-wide, including users, roles and backups.",
+  MANAGER: "Runs the whole agency day to day: every project, client and team. Users, roles and backups stay with the Super Admin.",
   CLUSTER_HEAD: "Oversees every project and team in one cluster.",
   LEAD: "Runs their own team's Task Groups, assigns and reviews work.",
   ACCOUNT_CLIENT_SERVICES: "Oversees a cluster's projects for the client; can be a Dependency Tracker.",
@@ -48,6 +51,7 @@ export const ROLE_SUMMARY: Record<RoleValue, string> = {
 /** Where a role sits: what the user page asks for when someone is given it. */
 export const ROLE_SCOPE: Record<RoleValue, string> = {
   ADMIN: "Agency-wide",
+  MANAGER: "Agency-wide",
   CLUSTER_HEAD: "One cluster (optionally limited to some pods)",
   LEAD: "One cluster, optionally one team",
   ACCOUNT_CLIENT_SERVICES: "One cluster, or none (Dependency Tracker coordinator)",
@@ -77,7 +81,13 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<EditableRole, PermissionKey[]> = {
 export const ROLE_AUTHORITY: Record<RoleValue, string[]> = {
   ADMIN: [
     "Full access to everything, agency-wide.",
-    "Always holds every permission. This can't be changed, so an Admin can never be locked out.",
+    "Always holds every permission. This can't be changed, so a Super Admin can never be locked out.",
+    "The only role that manages people and access: Users & Roles (adding, changing and removing users, their roles, passwords and co-Lead links), Roles & Permissions, and Backups.",
+    "There is always at least one active Super Admin: the last one can't be deactivated or given another role.",
+  ],
+  MANAGER: [
+    "Everything a Super Admin does day to day, agency-wide: every project, client, task, dashboard, report and setting.",
+    "Doesn't manage people or access: no Users & Roles, Roles & Permissions or Backups. They change their own password from their profile.",
   ],
   CLUSTER_HEAD: [
     "Sees every project in their cluster. With a pod restriction, only the projects and teams in their selected pods.",
@@ -109,12 +119,12 @@ export const ROLE_AUTHORITY: Record<RoleValue, string[]> = {
 };
 
 /**
- * Does this role assignment take its role's account-wide permissions? Admin needs none (isAdmin
- * already passes every check), and a cluster-less Account/Client Services user — the Dependency
+ * Does this role assignment take its role's account-wide permissions? Super Admin and Manager need none
+ * (isAdmin already passes every check for both), and a cluster-less Account/Client Services user — the Dependency
  * Tracker coordinator — never had the ACS oversight permissions, so it gets none of them.
  */
 export function roleTakesPermissions(role: { role: string; clusterId: string | null }) {
-  if (role.role === "ADMIN") return false;
+  if (role.role === "ADMIN" || role.role === "MANAGER") return false;
   if (role.role === "ACCOUNT_CLIENT_SERVICES" && role.clusterId == null) return false;
   return true;
 }

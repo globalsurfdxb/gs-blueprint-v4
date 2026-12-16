@@ -6,17 +6,44 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
-import { isAdmin } from "@/lib/permissions";
+import { isSuperAdmin } from "@/lib/permissions";
 import { clusterIsOptional, isUnscopedRole } from "@/lib/user-roles";
 import { resolveRoleChoice } from "@/lib/access/role-choice";
 import { runAction } from "@/lib/run-action";
+import type { Prisma } from "@/generated/prisma/client";
 
-async function requireAdmin() {
+/** Users & Roles belongs to the Super Admin alone: a Manager doesn't add, change or remove people. */
+async function requireSuperAdmin() {
   const user = await getCurrentUser();
-  if (!user || !isAdmin(user)) {
-    throw new Error("Admin access required.");
+  if (!user || !isSuperAdmin(user)) {
+    throw new Error("Only a Super Admin can manage users.");
   }
   return user;
+}
+
+/** The user's one role row (null if they have none). Throws if the user no longer exists. */
+async function roleRowOf(userId: string) {
+  const target = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { roles: { select: { id: true, role: true } } },
+  });
+  if (!target) throw new Error("This user no longer exists.");
+  return target.roles[0] ?? null;
+}
+
+/**
+ * There is always at least one active Super Admin. Call inside the transaction that would demote or deactivate
+ * `userId`. It locks every active Super Admin's rows first, so two such changes at once run one after the other and
+ * the second sees the first.
+ */
+async function requireAnotherActiveSuperAdmin(tx: Prisma.TransactionClient, userId: string) {
+  const active = await tx.$queryRaw<{ id: string }[]>`
+    SELECT u.id FROM user_roles r JOIN users u ON u.id = r.user_id
+    WHERE r.role = 'ADMIN' AND u.is_active
+    FOR UPDATE`;
+  if (!active.some((a) => a.id !== userId)) {
+    throw new Error("There must always be at least one active Super Admin. Make someone else Super Admin first.");
+  }
 }
 
 const createUserSchema = z.object({
@@ -30,7 +57,7 @@ const createUserSchema = z.object({
 
 export async function createUser(formData: FormData) {
   return runAction(async () => {
-  await requireAdmin();
+  await requireSuperAdmin();
 
   const parsed = createUserSchema.safeParse({
     name: formData.get("name"),
@@ -114,7 +141,7 @@ const setPasswordSchema = z
  */
 export async function setUserPassword(userId: string, formData: FormData) {
   return runAction(async () => {
-    await requireAdmin();
+    await requireSuperAdmin();
 
     const parsed = setPasswordSchema.safeParse({
       newPassword: formData.get("newPassword"),
@@ -124,8 +151,7 @@ export async function setUserPassword(userId: string, formData: FormData) {
       throw new Error(parsed.error.issues[0]?.message ?? "Invalid input.");
     }
 
-    const target = await prisma.user.findUnique({ where: { id: userId }, select: { id: true } });
-    if (!target) throw new Error("This user no longer exists.");
+    await roleRowOf(userId);
 
     const passwordHash = await bcrypt.hash(parsed.data.newPassword, 12);
     await prisma.user.update({ where: { id: userId }, data: { passwordHash } });
@@ -136,7 +162,8 @@ export async function setUserPassword(userId: string, formData: FormData) {
 
 export async function updateUser(userId: string, formData: FormData) {
   return runAction(async () => {
-  await requireAdmin();
+  await requireSuperAdmin();
+  const roleRow = await roleRowOf(userId);
 
   const parsed = updateUserSchema.safeParse({
     name: formData.get("name"),
@@ -154,9 +181,13 @@ export async function updateUser(userId: string, formData: FormData) {
     throw new Error("A user with this email already exists.");
   }
 
-  await prisma.user.update({
-    where: { id: userId },
-    data: parsed.data,
+  await prisma.$transaction(async (tx) => {
+    // Deactivating a Super Admin: never the last active one.
+    if (roleRow?.role === "ADMIN" && !parsed.data.isActive) await requireAnotherActiveSuperAdmin(tx, userId);
+    await tx.user.update({
+      where: { id: userId },
+      data: parsed.data,
+    });
   });
 
   revalidatePath(`/admin/users/${userId}`);
@@ -164,7 +195,7 @@ export async function updateUser(userId: string, formData: FormData) {
   });
 }
 
-/** Admin/Accountant are never scoped; ACS may have no cluster (coordinator); Cluster Head, Lead and Contributor need
+/** Super Admin/Manager/Accountant are never scoped; ACS may have no cluster (coordinator); Cluster Head, Lead and Contributor need
  * one. `role` is the built-in role, or a custom role's base. */
 function clusterRuleHolds(role: string, clusterId: string | null) {
   if (isUnscopedRole(role)) return clusterId === null;
@@ -179,7 +210,11 @@ function clusterRuleHolds(role: string, clusterId: string | null) {
  */
 export async function changeUserRole(userId: string, userRoleId: string, formData: FormData) {
   return runAction(async () => {
-  await requireAdmin();
+  await requireSuperAdmin();
+  const current = await roleRowOf(userId);
+  if (!current || current.id !== userRoleId) {
+    throw new Error("This user's role has changed since the page was loaded. Reload and try again.");
+  }
 
   const rawClusterId = formData.get("clusterId");
   const rawPodId = formData.get("podId");
@@ -189,7 +224,7 @@ export async function changeUserRole(userId: string, userRoleId: string, formDat
   const requestedClusterId = rawClusterId ? String(rawClusterId) : null;
   if (!clusterRuleHolds(role, requestedClusterId)) {
     throw new Error(
-      "Admin and Accountant can't be scoped to a cluster; Cluster Head, Lead and Contributor each require one.",
+      "Super Admin, Manager and Accountant can't be scoped to a cluster; Cluster Head, Lead and Contributor each require one.",
     );
   }
 
@@ -202,9 +237,11 @@ export async function changeUserRole(userId: string, userRoleId: string, formDat
   const restrictedPodIds =
     role === "CLUSTER_HEAD" ? formData.getAll("restrictedPodIds").map(String).filter(Boolean) : [];
 
-  await prisma.$transaction([
-    prisma.userRolePod.deleteMany({ where: { userRoleId } }),
-    prisma.userRole.update({
+  await prisma.$transaction(async (tx) => {
+    // Moving a Super Admin to another role: never the last active one.
+    if (current.role === "ADMIN" && role !== "ADMIN") await requireAnotherActiveSuperAdmin(tx, userId);
+    await tx.userRolePod.deleteMany({ where: { userRoleId } });
+    await tx.userRole.update({
       where: { id: userRoleId },
       data: {
         role,
@@ -215,8 +252,8 @@ export async function changeUserRole(userId: string, userRoleId: string, formDat
           ? { restrictedPods: { create: restrictedPodIds.map((podId) => ({ podId })) } }
           : {}),
       },
-    }),
-  ]);
+    });
+  });
 
   revalidatePath(`/admin/users/${userId}`);
   revalidatePath("/admin/roles", "layout");
@@ -235,7 +272,7 @@ export async function deleteUser(
   _formData: FormData,
 ): Promise<{ error?: string }> {
   return runAction(async () => {
-  const admin = await requireAdmin();
+  const admin = await requireSuperAdmin();
   if (userId === admin.id) {
     return { error: "You can't delete your own account." };
   }
@@ -311,7 +348,7 @@ export async function reassignAndDeleteUser(
   formData: FormData,
 ): Promise<{ error?: string }> {
   return runAction(async () => {
-  const admin = await requireAdmin();
+  const admin = await requireSuperAdmin();
   const targetId = String(formData.get("targetUserId") ?? "");
 
   if (userId === admin.id) return { error: "You can't delete your own account." };

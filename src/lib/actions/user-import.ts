@@ -8,7 +8,7 @@ import ExcelJS from "exceljs";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
-import { isAdmin } from "@/lib/permissions";
+import { isSuperAdmin } from "@/lib/permissions";
 import { ROLE_LABELS, ROLE_VALUES, clusterIsOptional, isUnscopedRole, type RoleValue } from "@/lib/user-roles";
 
 // Bulk user import (.xlsx or .csv). Mirrors createUser's rules row by row, but is all-or-nothing:
@@ -96,7 +96,7 @@ async function readRows(file: File): Promise<RawRow[]> {
 
 export async function importUsers(_prev: UserImportState, formData: FormData): Promise<UserImportState> {
   const admin = await getCurrentUser();
-  if (!admin || !isAdmin(admin)) return { fatal: "Admin access required." };
+  if (!admin || !isSuperAdmin(admin)) return { fatal: "Only a Super Admin can import users." };
 
   const file = formData.get("file");
   if (!(file instanceof File) || file.size === 0) return { fatal: "Choose a file to import." };

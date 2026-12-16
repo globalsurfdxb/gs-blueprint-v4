@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
-import { isAdmin } from "@/lib/permissions";
+import { isSuperAdmin } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { blobStorageReady } from "@/lib/bug-image-upload";
 import { backupEncryptionReady } from "@/lib/backup";
@@ -33,7 +33,7 @@ const dateFmt = new Intl.DateTimeFormat("en-GB", {
 
 export default async function BackupsPage() {
   const user = await getCurrentUser();
-  if (!user || !isAdmin(user)) {
+  if (!user || !isSuperAdmin(user)) {
     redirect("/");
   }
 

@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
-import { isAdmin } from "@/lib/permissions";
+import { isSuperAdmin } from "@/lib/permissions";
 import { runAction } from "@/lib/run-action";
 import { isPermissionKey } from "@/lib/access/catalog";
 import { CUSTOM_ROLE_BASES, isEditableRole } from "@/lib/access/roles";
@@ -18,7 +18,7 @@ import { ROLE_LABELS, ROLE_VALUES, parseRoleChoice } from "@/lib/user-roles";
 
 async function requireAdmin() {
   const user = await getCurrentUser();
-  if (!user || !isAdmin(user)) throw new Error("Only an Admin can manage roles and permissions.");
+  if (!user || !isSuperAdmin(user)) throw new Error("Only a Super Admin can manage roles and permissions.");
   return user;
 }
 
@@ -88,7 +88,7 @@ export async function saveRolePermissions(formData: FormData) {
     const includesSets = formData.get("sets") === "1";
 
     if (choice.kind === "builtin") {
-      if (!isEditableRole(choice.role)) throw new Error("Admin always has every permission and can't be edited.");
+      if (!isEditableRole(choice.role)) throw new Error("Super Admin and Manager always have every permission and can't be edited.");
       const role = choice.role;
       // The table lock serialises two saves that arrive at once (every built-in role save takes it), so the
       // result is always one complete save, never a mix of both.

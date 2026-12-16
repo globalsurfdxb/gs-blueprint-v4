@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
-import { isAdmin } from "@/lib/permissions";
+import { isSuperAdmin } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { readStoredBackup } from "@/lib/backup";
 
@@ -8,7 +8,7 @@ import { readStoredBackup } from "@/lib/backup";
 // encrypted at rest, and stream the plaintext JSON to the Admin. Gated to Admin, never cached.
 export async function GET(_req: NextRequest, ctx: RouteContext<"/admin/backups/[id]/download">) {
   const user = await getCurrentUser();
-  if (!user || !isAdmin(user)) {
+  if (!user || !isSuperAdmin(user)) {
     return new Response("Forbidden", { status: 403 });
   }
 

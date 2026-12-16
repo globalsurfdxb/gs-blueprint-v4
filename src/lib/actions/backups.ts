@@ -2,15 +2,15 @@
 
 import { revalidatePath } from "next/cache";
 import { getCurrentUser } from "@/lib/auth";
-import { isAdmin } from "@/lib/permissions";
+import { isSuperAdmin } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { runAction } from "@/lib/run-action";
 import { createAndStoreBackup, deleteStoredBlob } from "@/lib/backup";
 
 async function requireAdmin() {
   const user = await getCurrentUser();
-  if (!user || !isAdmin(user)) {
-    throw new Error("Admin access required.");
+  if (!user || !isSuperAdmin(user)) {
+    throw new Error("Only a Super Admin can use backups.");
   }
   return user;
 }

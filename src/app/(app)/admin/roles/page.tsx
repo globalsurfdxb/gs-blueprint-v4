@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
-import { isAdmin } from "@/lib/permissions";
+import { isSuperAdmin } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { PageHeader } from "@/components/page-header";
 import { PERMISSION_CATALOG, isPermissionKey } from "@/lib/access/catalog";
@@ -125,7 +125,7 @@ function RoleList({ rows }: { rows: Row[] }) {
  */
 export default async function RolesPage({ searchParams }: { searchParams: Promise<{ deleted?: string }> }) {
   const user = await getCurrentUser();
-  if (!user || !isAdmin(user)) redirect("/");
+  if (!user || !isSuperAdmin(user)) redirect("/");
   const { deleted } = await searchParams;
 
   const [rolePermissionRows, builtinCounts, customRoles, setCount, setLinks] = await Promise.all([
@@ -166,9 +166,9 @@ export default async function RolesPage({ searchParams }: { searchParams: Promis
       summary: ROLE_SUMMARY[role],
       basedOn: null,
       people: builtinCounts.find((c) => c.role === role)?._count._all ?? 0,
-      permissionCount: role === "ADMIN" ? null : saved.length,
+      permissionCount: isEditableRole(role) ? saved.length : null,
       changed: isEditableRole(role) && !(saved.length === defaults.length && defaults.every((k) => saved.includes(k))),
-      setNames: role === "ADMIN" ? [] : setNamesFor((l) => l.customRoleId === null && l.role === role),
+      setNames: !isEditableRole(role) ? [] : setNamesFor((l) => l.customRoleId === null && l.role === role),
     };
   });
 

@@ -1,12 +1,12 @@
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
-import { isAdmin } from "@/lib/permissions";
+import { isSuperAdmin } from "@/lib/permissions";
 import { ImportForm } from "./import-form";
 import { PageHeader } from "@/components/page-header";
 
 export default async function ImportUsersPage() {
   const currentUser = await getCurrentUser();
-  if (!currentUser || !isAdmin(currentUser)) {
+  if (!currentUser || !isSuperAdmin(currentUser)) {
     redirect("/");
   }
 
