@@ -30,15 +30,19 @@ import {
   isProjectSocialMediaLead,
   isCalendarPipelinePod,
   canSelfCreateInGroup,
+  isLeadOfGroup,
 } from "@/lib/permissions";
 import { isCompletionTrackedPod, computeGroupCompletion } from "@/lib/completion";
 import { CompletionSection } from "./completion-section";
 import { prisma } from "@/lib/prisma";
 import { formatDate } from "@/lib/format";
+import { isCoLeadCandidate } from "@/lib/co-leads";
 import {
   updateProject,
   attachTaskGroup,
   removeTaskGroup,
+  addCoLead,
+  removeCoLead,
   archiveProject,
   unarchiveProject,
   deleteProject,
@@ -184,9 +188,9 @@ function toViewTask(
 
 function groupRelevance(
   user: CurrentUser,
-  group: { leadUserId: string; podId: string | null; clusterId: string | null },
+  group: { id: string; leadUserId: string; podId: string | null; clusterId: string | null },
 ) {
-  if (group.leadUserId === user.id) return 0;
+  if (isLeadOfGroup(user, group)) return 0;
   const ownRole = user.roles[0];
   if (ownRole?.podId && ownRole.podId === group.podId) return 1;
   if (ownRole && !ownRole.podId && ownRole.clusterId === group.clusterId) return 2;
@@ -214,7 +218,29 @@ export default async function ProjectDetailPage({
       cluster: true,
       accountManager: true,
       dependencyTracker: true,
-      taskGroups: { include: { lead: true, pod: true }, orderBy: { createdAt: "asc" } },
+      taskGroups: {
+        include: {
+          lead: {
+            include: {
+              // Co-Lead links: Leads who co-lead every team this Lead leads (set in Users & Roles).
+              coLeadLinksAsLead: {
+                include: {
+                  coLead: {
+                    select: { id: true, name: true, isActive: true, roles: { select: { role: true, podId: true, clusterId: true } } },
+                  },
+                },
+                orderBy: { createdAt: "asc" },
+              },
+            },
+          },
+          pod: true,
+          coLeads: {
+            include: { user: { select: { id: true, name: true, isActive: true, roles: { select: { role: true } } } } },
+            orderBy: { createdAt: "asc" },
+          },
+        },
+        orderBy: { createdAt: "asc" },
+      },
       attachments: { include: { addedBy: true }, orderBy: { createdAt: "asc" } },
     },
   });
@@ -339,7 +365,18 @@ export default async function ProjectDetailPage({
   // Every LEAD-role instance not already representing a discipline on this project —
   // one option per (user, cluster, pod) tuple, since attaching picks a specific one. A
   // pod-restricted Cluster Head only sees Leads from their own pod(s) in this dropdown.
-  const attachedLeadUserIds = new Set(project.taskGroups.map((g) => g.leadUserId));
+  // Co-Leads count as attached too: they already lead a team here, so they're never offered as a separate one.
+  // Co-Lead links that reach each team: Leads linked to its named Lead in Users & Roles, from the team's department.
+  const linkedCoLeads = new Map(
+    project.taskGroups.map((g) => [g.id, g.lead.coLeadLinksAsLead.filter((l) => l.coLead.roles.some((r) => isCoLeadCandidate(r, g)))]),
+  );
+  const attachedLeadUserIds = new Set(
+    project.taskGroups.flatMap((g) => [
+      g.leadUserId,
+      ...g.coLeads.map((c) => c.userId),
+      ...(linkedCoLeads.get(g.id) ?? []).map((l) => l.coLeadUserId),
+    ]),
+  );
   const availableLeadRoles = allLeadRoles.filter(
     (r) => r.user.isActive && !attachedLeadUserIds.has(r.userId) && canAttachLeadRole(user, project, r),
   );
@@ -397,7 +434,7 @@ export default async function ProjectDetailPage({
   const groupCards = project.taskGroups
     .map((group) => {
       const tasks = tasksByGroupId.get(group.id) ?? [];
-      const isThisGroupsLead = group.leadUserId === user.id;
+      const isThisGroupsLead = isLeadOfGroup(user, group);
       const isCalendarPipelineOversight = socialMediaOversight && isCalendarPipelinePod(group.pod?.name);
       // A user an Admin has restricted to their own tasks never gets the whole-group view, whatever
       // their role (see canViewTask).
@@ -419,6 +456,8 @@ export default async function ProjectDetailPage({
         canUseCatalog: canCreateAnywhere && !!group.podId && catalogPodIds.has(group.podId),
         canSeeAll: canSeeAllTasks,
         canRemove: canManageThisGroup(user, project, group) && tasks.length === 0,
+        // Whoever attaches and removes teams also sets their co-Leads.
+        canManageCoLeads: canAttachGroups && canManageThisGroup(user, project, group),
         totalSeconds:
           !user.restrictToOwnTasks && (canViewGroupTimeRollup(user, project, group) || isCalendarPipelineOversight)
             ? secondsByGroup.get(group.id) ?? 0
@@ -468,7 +507,7 @@ export default async function ProjectDetailPage({
     .filter(
       (g) =>
         isCompletionTrackedPod(g.pod?.name) &&
-        (canOverseeGroup(user, project, g) || g.leadUserId === user.id),
+        (canOverseeGroup(user, project, g) || isLeadOfGroup(user, g)),
     )
     .map((g) => {
       const groupTasks = allTasksFlat.filter((t) => t.groupId === g.id);
@@ -641,6 +680,7 @@ export default async function ProjectDetailPage({
     sprintEnabledGroups.some(
       (g) =>
         groupInScope(user, {
+          id: g.id,
           leadUserId: g.leadUserId,
           clusterId: g.clusterId,
           podId: g.podId,
@@ -830,6 +870,39 @@ export default async function ProjectDetailPage({
               canCreateTask: c.canCreateTask,
               canUseCatalog: c.canUseCatalog,
               canRemove: c.canRemove,
+              coLeads: [
+                ...c.group.coLeads
+                  // Someone also linked to the named Lead is listed once, as linked (below).
+                  .filter((cl) => !(linkedCoLeads.get(c.group.id) ?? []).some((l) => l.coLeadUserId === cl.userId))
+                  .map((cl) => ({
+                    id: cl.id,
+                    name: cl.user.name,
+                    // A co-Lead place only counts while they're active and still a Lead (see auth.ts).
+                    inactive: !cl.user.isActive || !cl.user.roles.some((r) => r.role === "LEAD"),
+                  })),
+                // Co-Lead links: managed in Users & Roles, so shown without a Remove here.
+                ...(linkedCoLeads.get(c.group.id) ?? []).map((l) => ({
+                  id: `link-${l.id}`,
+                  name: l.coLead.name,
+                  inactive: !l.coLead.isActive,
+                  via: c.group.lead.name,
+                })),
+              ],
+              canManageCoLeads: c.canManageCoLeads,
+              coLeadOptions: c.canManageCoLeads
+                ? allLeadRoles
+                    .filter(
+                      (r) =>
+                        r.user.isActive &&
+                        // Not anyone who already leads a team on this project (see addCoLead).
+                        !project.taskGroups.some((g) => g.leadUserId === r.userId) &&
+                        !c.group.coLeads.some((cl) => cl.userId === r.userId) &&
+                        !(linkedCoLeads.get(c.group.id) ?? []).some((l) => l.coLeadUserId === r.userId) &&
+                        isCoLeadCandidate(r, c.group),
+                    )
+                    .map((r) => ({ id: r.userId, label: r.user.name }))
+                : [],
+              department: c.group.pod?.name ?? null,
               totalSeconds: c.totalSeconds,
               // Team Capacity (hrs/wk) — Development/QA teams only; editable by Admin/Cluster Head.
               isDevQa: !!c.group.pod?.sprintWorkflowEnabled,
@@ -845,6 +918,8 @@ export default async function ProjectDetailPage({
             }))}
             attachAction={attachTaskGroupWithId}
             removeAction={removeTaskGroupWithId}
+            addCoLeadAction={addCoLead.bind(null, project.id)}
+            removeCoLeadAction={removeCoLead.bind(null, project.id)}
             />
           </TaskViews>
           </TaskDrawerProvider>

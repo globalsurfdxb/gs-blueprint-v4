@@ -22,6 +22,7 @@ export type StatusOption = {
 };
 
 type GroupForVerdict = {
+  id: string;
   leadUserId: string;
   podId?: string | null;
   clusterId?: string | null;

@@ -6,7 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { formatDate } from "@/lib/format";
 import { daysOverdue, getLocalDateString, addDays } from "@/lib/timezone";
 import type { Prisma } from "@/generated/prisma/client";
-import { hasPersonalTaskList, hidesCompletedProjects, isLead, seesTeamTasks, SOCIAL_MEDIA_POD_NAME, CONTENT_POD_NAME, DESIGN_POD_NAME } from "@/lib/permissions";
+import { hasPersonalTaskList, hidesCompletedProjects, isLead, ledGroupsWhere, seesTeamTasks, SOCIAL_MEDIA_POD_NAME, CONTENT_POD_NAME, DESIGN_POD_NAME } from "@/lib/permissions";
 import { statusLabel } from "@/lib/bug";
 import { KanbanBoard, TaskViews, type ViewTask } from "@/components/task-views";
 import { TaskDrawerProvider, TaskOpener } from "@/components/task-drawer";
@@ -112,7 +112,7 @@ export default async function MyTasksPage({
           where: {
             taskType: "STANDARD",
             parentTaskId: null,
-            group: { leadUserId: meId },
+            group: ledGroupsWhere(user),
             createdById: { not: meId },
             assignedToId: { not: null },
             AND: [openOrRecentlyDone],
@@ -156,7 +156,7 @@ export default async function MyTasksPage({
             taskType: "STANDARD",
             parentTaskId: null,
             group: { pod: { name: { in: [CONTENT_POD_NAME, DESIGN_POD_NAME] } } },
-            project: { ...projectFilter, taskGroups: { some: { leadUserId: meId, pod: { name: SOCIAL_MEDIA_POD_NAME } } } },
+            project: { ...projectFilter, taskGroups: { some: { ...ledGroupsWhere(user), pod: { name: SOCIAL_MEDIA_POD_NAME } } } },
             AND: [openOrRecentlyDone],
           },
           include: taskInclude,

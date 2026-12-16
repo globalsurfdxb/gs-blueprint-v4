@@ -288,6 +288,8 @@ export async function deleteUser(
     prisma.taskGroup.updateMany({ where: { addedById: userId }, data: { addedById: null } }),
     prisma.projectMember.deleteMany({ where: { userId } }),
     prisma.projectMember.updateMany({ where: { addedById: userId }, data: { addedById: null } }),
+    prisma.taskGroupCoLead.deleteMany({ where: { userId } }),
+    prisma.taskGroupCoLead.updateMany({ where: { addedById: userId }, data: { addedById: null } }),
     prisma.notification.deleteMany({ where: { userId } }),
     prisma.user.delete({ where: { id: userId } }),
   ]);
@@ -333,9 +335,17 @@ export async function reassignAndDeleteUser(
         });
         if (existing) {
           await tx.task.updateMany({ where: { groupId: group.id }, data: { groupId: existing.id } });
+          // The team's co-Leads stay co-Leads of the team it merges into (unless already there, or its Lead).
+          const already = await tx.taskGroupCoLead.findMany({ where: { groupId: existing.id }, select: { userId: true } });
+          await tx.taskGroupCoLead.updateMany({
+            where: { groupId: group.id, userId: { notIn: [targetId, ...already.map((c) => c.userId)] } },
+            data: { groupId: existing.id },
+          });
           await tx.taskGroup.delete({ where: { id: group.id } });
         } else {
           await tx.taskGroup.update({ where: { id: group.id }, data: { leadUserId: targetId } });
+          // The new Lead no longer needs a co-Lead place on it; the other co-Leads stay.
+          await tx.taskGroupCoLead.deleteMany({ where: { groupId: group.id, userId: targetId } });
         }
       }
 
@@ -364,6 +374,10 @@ export async function reassignAndDeleteUser(
       await tx.projectMember.deleteMany({ where: { userId } });
       await tx.projectPage.updateMany({ where: { createdById: userId }, data: { createdById: targetId } });
       await tx.projectMember.updateMany({ where: { addedById: userId }, data: { addedById: targetId } });
+      // So are their co-Lead places on other people's teams: drop them (whoever manages those teams re-adds anyone
+      // needed), and keep the ones they set up for others.
+      await tx.taskGroupCoLead.deleteMany({ where: { userId } });
+      await tx.taskGroupCoLead.updateMany({ where: { addedById: userId }, data: { addedById: targetId } });
 
       await tx.notification.deleteMany({ where: { userId } });
       await tx.userRolePod.deleteMany({ where: { userRoleId: { in: user.roles.map((r) => r.id) } } });

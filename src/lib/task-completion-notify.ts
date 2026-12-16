@@ -1,6 +1,7 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
 import { notifyUsers } from "@/lib/notifications";
+import { withCoLeads } from "@/lib/co-leads";
 import { isCalendarPipelinePod } from "@/lib/permissions";
 import { homeDisciplinePod, isCrossDepartmentTask } from "@/lib/dependency-tracker";
 
@@ -33,7 +34,7 @@ type CompletedTask = {
  */
 export async function notifyTaskCompleted(input: {
   task: CompletedTask;
-  group: { leadUserId: string; pod: { name: string } | null } | null;
+  group: { id: string; leadUserId: string; pod: { name: string } | null } | null;
   actor: { id: string; name: string };
 }) {
   const { task, group, actor } = input;
@@ -42,6 +43,8 @@ export async function notifyTaskCompleted(input: {
     task.parentTaskId === null && task.taskType !== "BUG" && group !== null && isCalendarPipelinePod(podName);
 
   const waiting: (string | null)[] = [];
+  // The teams waiting on it, whose co-Leads hear it too (with their named Leads).
+  const waitingGroups: ({ id: string; leadUserId: string } | null | undefined)[] = [];
   if (isDeliverable) {
     const [project, predecessor] = await Promise.all([
       prisma.project.findUnique({
@@ -50,20 +53,20 @@ export async function notifyTaskCompleted(input: {
           dependencyTrackerId: true,
           archivedAt: true,
           serviceType: { select: { name: true } },
-          taskGroups: { select: { leadUserId: true, pod: { select: { name: true } } } },
+          taskGroups: { select: { id: true, leadUserId: true, pod: { select: { name: true } } } },
         },
       }),
       task.predecessorTaskId
         ? prisma.task.findUnique({
             where: { id: task.predecessorTaskId },
-            select: { group: { select: { leadUserId: true } } },
+            select: { group: { select: { id: true, leadUserId: true } } },
           })
         : null,
     ]);
     if (project) {
       const home = homeDisciplinePod(project.serviceType.name);
       if (home && home !== podName) {
-        waiting.push(...project.taskGroups.filter((g) => g.pod?.name === home).map((g) => g.leadUserId));
+        waitingGroups.push(...project.taskGroups.filter((g) => g.pod?.name === home));
       }
       if (
         project.dependencyTrackerId &&
@@ -73,14 +76,22 @@ export async function notifyTaskCompleted(input: {
         waiting.push(project.dependencyTrackerId);
       }
     }
-    waiting.push(predecessor?.group?.leadUserId ?? null);
+    waitingGroups.push(predecessor?.group);
     if (task.createdById !== group.leadUserId && task.createdById !== task.assignedToId) waiting.push(task.createdById);
   }
 
+  // This task's own group Leads — its named Lead and its co-Leads — get the plain notice.
+  const [waitingLeadIds, groupLeadIds] = await Promise.all([
+    withCoLeads(waitingGroups, actor.id),
+    withCoLeads([group], actor.id),
+  ]);
+  waiting.push(...waitingLeadIds);
+  const groupLeads = new Set(groupLeadIds);
+
   const dependencyRecipients = new Set(
-    waiting.filter((id): id is string => !!id && id !== actor.id && id !== group?.leadUserId),
+    waiting.filter((id): id is string => !!id && id !== actor.id && !groupLeads.has(id)),
   );
-  const plainRecipients = [task.createdById, group?.leadUserId].filter(
+  const plainRecipients = [task.createdById, ...groupLeadIds].filter(
     (id): id is string => !!id && id !== actor.id && !dependencyRecipients.has(id),
   );
 

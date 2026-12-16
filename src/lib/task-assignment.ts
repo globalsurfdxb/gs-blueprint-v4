@@ -9,6 +9,7 @@ import { canReassignTask, canReassignBugWithinGroup, canAssignHandoffTask, CONTE
 // the two surfaces. Mirrors the pool logic that used to live inline in the detail page.
 
 type GroupForAssign = {
+  id: string;
   leadUserId: string;
   podId: string | null;
   clusterId: string | null;
@@ -36,7 +37,7 @@ export async function resolveTaskAssigneeContext(
     canReassignBugWithinGroup(
       user,
       group
-        ? { leadUserId: group.leadUserId, podId: group.podId, clusterId: group.clusterId, bugTrackingEnabled: group.pod?.bugTrackingEnabled }
+        ? { id: group.id, leadUserId: group.leadUserId, podId: group.podId, clusterId: group.clusterId, bugTrackingEnabled: group.pod?.bugTrackingEnabled }
         : null,
       task,
     );

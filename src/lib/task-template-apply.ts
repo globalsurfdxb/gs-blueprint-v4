@@ -1,7 +1,7 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
 import type { CurrentUser } from "@/lib/auth";
-import { canAssignTaskToSprint, canCreateTaskInGroup, type ProjectWithGroups } from "@/lib/permissions";
+import { canAssignTaskToSprint, canCreateTaskInGroup, type ProjectWithGroups, type TaskGroupRef } from "@/lib/permissions";
 import { notifyUsers } from "@/lib/notifications";
 import type { Prisma } from "@/generated/prisma/client";
 import { sprintTemplateTeams, templateTaskDescription, type SprintTemplateTeam } from "@/lib/task-templates";
@@ -47,7 +47,7 @@ type OpenTemplateTask = Awaited<ReturnType<typeof openTemplateTasksInGroup>>[num
 export function canMoveIntoSprint(
   user: CurrentUser,
   project: ProjectWithGroups,
-  sprintEnabledGroups: { leadUserId: string }[],
+  sprintEnabledGroups: TaskGroupRef[],
   task: OpenTemplateTask,
 ) {
   if (task.parentTaskId !== null || task.sprint?.status === "COMPLETED") return false;

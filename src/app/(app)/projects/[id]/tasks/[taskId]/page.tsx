@@ -548,7 +548,7 @@ export default async function TaskDetailPage({
         canReview={
           canRecordBugVerdict(
             user,
-            group ? { leadUserId: group.leadUserId, podId: group.podId, clusterId: group.clusterId, bugTrackingEnabled: group.pod?.bugTrackingEnabled } : null,
+            group ? { id: group.id, leadUserId: group.leadUserId, podId: group.podId, clusterId: group.clusterId, bugTrackingEnabled: group.pod?.bugTrackingEnabled } : null,
             task,
           ) || (await isSocialMediaProjectReviewer(user, group, task))
         }

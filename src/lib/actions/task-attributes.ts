@@ -18,7 +18,7 @@ const SEVERITY_VALUES = ["CRITICAL", "HIGH", "MEDIUM", "LOW"] as const;
 async function loadTaskForAttrEdit(taskId: string) {
   const task = await prisma.task.findUnique({
     where: { id: taskId },
-    include: { project: true, group: { select: { leadUserId: true, podId: true } } },
+    include: { project: true, group: { select: { id: true, leadUserId: true, podId: true } } },
   });
   if (!task) throw new Error("Task not found.");
   return task;

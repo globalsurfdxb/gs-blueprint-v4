@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getLocalDateString } from "@/lib/timezone";
+import { loadCoLeadMap } from "@/lib/co-leads";
 
 // Scheduled via vercel.json crons. Vercel Cron invokes the path with a GET request and, when the
 // CRON_SECRET env var is set, adds `Authorization: Bearer ${CRON_SECRET}`. PRD 8.7: notifies the
@@ -22,6 +23,9 @@ export async function GET(request: Request) {
     include: { assignedTo: true, group: { select: { leadUserId: true } } },
   });
 
+  // A team's co-Leads hear about its overdue work too.
+  const coLeads = await loadCoLeadMap(tasks.map((t) => t.groupId).filter((id): id is string => !!id));
+
   let notified = 0;
   for (const task of tasks) {
     if (!task.assignedTo) continue;
@@ -41,7 +45,13 @@ export async function GET(request: Request) {
     // Overdue notifies the assignee and their task's own group Lead (PRD 8.7) — group
     // scoping means this is no longer every lead on the project, just the one accountable.
     await prisma.notification.createMany({
-      data: Array.from(new Set([task.assignedToId, task.group?.leadUserId].filter((id): id is string => !!id)))
+      data: Array.from(
+        new Set(
+          [task.assignedToId, task.group?.leadUserId, ...(coLeads.get(task.groupId ?? "") ?? [])].filter(
+            (id): id is string => !!id,
+          ),
+        ),
+      )
         .map((userId) => ({
           userId,
           type: "OVERDUE" as const,

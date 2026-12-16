@@ -14,6 +14,7 @@ import {
 } from "@/lib/permissions";
 import { subtractWorkingDays, formatDate } from "@/lib/format";
 import { notifyUsers } from "@/lib/notifications";
+import { withCoLeads } from "@/lib/co-leads";
 import { getLocalDateString } from "@/lib/timezone";
 import { runAction } from "@/lib/run-action";
 import {
@@ -135,7 +136,7 @@ export async function createCalendarEntry(projectId: string, formData: FormData)
   });
 
   if (contentTask && contentGroup) {
-    await notifyUsers([contentGroup.leadUserId].filter((id) => id !== user.id), {
+    await notifyUsers((await withCoLeads([contentGroup], user.id)).filter((id) => id !== user.id), {
       type: "TASK_ASSIGNED",
       message: designTask
         ? `A new Content Calendar entry "${contentTask.name}" was added to your Content group — Design is working on it at the same time.`
@@ -145,7 +146,7 @@ export async function createCalendarEntry(projectId: string, formData: FormData)
     });
   }
   if (designTask && designGroup) {
-    await notifyUsers([designGroup.leadUserId].filter((id) => id !== user.id), {
+    await notifyUsers((await withCoLeads([designGroup], user.id)).filter((id) => id !== user.id), {
       type: "TASK_ASSIGNED",
       message: contentTask
         ? `A new Content Calendar entry "${designTask.name}" was added to your Design group — Content is working on it at the same time.`
@@ -165,7 +166,7 @@ export async function createCalendarEntry(projectId: string, formData: FormData)
 async function loadEntryTasks(taskId: string) {
   const include = {
     contentType: true,
-    group: { select: { leadUserId: true, pod: { select: { name: true } } } },
+    group: { select: { id: true, leadUserId: true, pod: { select: { name: true } } } },
   } as const;
   const task = await prisma.task.findUnique({
     where: { id: taskId },
@@ -270,7 +271,7 @@ export async function createUrgentCalendarTask(projectId: string, formData: Form
       });
     }
     // ...and the project's Social Media Lead can follow it.
-    await notifyUsers([socialMediaGroup!.leadUserId].filter((id) => id !== user.id), {
+    await notifyUsers((await withCoLeads([socialMediaGroup], user.id)).filter((id) => id !== user.id), {
       type: "TASK_ASSIGNED",
       message: `${user.name} raised an urgent task "${parsed.data.title}" for ${groups.map((g) => g.pod?.name).join(" + ")}.`,
       relatedTaskId: created[0].id,
@@ -358,7 +359,7 @@ export async function updateCalendarEntryDate(projectId: string, taskId: string,
 
   // Let each team know its deadline moved.
   for (const { t, dueDate } of updates) {
-    await notifyUsers([t.group?.leadUserId, t.assignedToId].filter((id): id is string => !!id && id !== user.id), {
+    await notifyUsers([...(await withCoLeads([t.group], user.id)), t.assignedToId].filter((id): id is string => !!id && id !== user.id), {
       type: "TASK_ASSIGNED",
       message: `Publish Date for "${t.name}" changed — new Due Date is ${formatDate(dueDate)}.`,
       relatedTaskId: t.id,

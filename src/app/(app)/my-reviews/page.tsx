@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
-import { isLead, SOCIAL_MEDIA_POD_NAME, CONTENT_POD_NAME, DESIGN_POD_NAME } from "@/lib/permissions";
+import { isLead, ledGroupsWhere, SOCIAL_MEDIA_POD_NAME, CONTENT_POD_NAME, DESIGN_POD_NAME } from "@/lib/permissions";
 import { formatDate } from "@/lib/format";
 import { prisma } from "@/lib/prisma";
 import { addDays, daysOverdue, getLocalDateString } from "@/lib/timezone";
@@ -82,14 +82,14 @@ export default async function MyReviewsPage({
   // they review those too, wherever the assignee's group sits.
   const baseWhere = {
     OR: [
-      { group: { leadUserId: user.id } },
+      { group: ledGroupsWhere(user) },
       // The Social Media Lead also reviews the Content / Design teams' standard tasks on her projects (only those
       // submitted for review; the rest of those teams' work is theirs to route).
       {
         status: "REVIEW" as const,
         taskType: { not: "BUG" as const },
         group: { pod: { name: { in: [CONTENT_POD_NAME, DESIGN_POD_NAME] } } },
-        project: { taskGroups: { some: { leadUserId: user.id, pod: { name: SOCIAL_MEDIA_POD_NAME } } } },
+        project: { taskGroups: { some: { ...ledGroupsWhere(user), pod: { name: SOCIAL_MEDIA_POD_NAME } } } },
       },
       {
         createdById: user.id,
@@ -214,7 +214,7 @@ export default async function MyReviewsPage({
   // belong in the same "waiting on you" queue.
   const socialMediaGroups = await prisma.taskGroup.findMany({
     where: {
-      leadUserId: user.id,
+      ...ledGroupsWhere(user),
       pod: { name: SOCIAL_MEDIA_POD_NAME },
       project: { status: { not: "COMPLETED" }, archivedAt: null },
     },

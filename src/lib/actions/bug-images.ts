@@ -29,7 +29,7 @@ async function loadBugForImages(taskId: string) {
   });
   if (!task) throw new Error("Task not found.");
   const group = task.groupId
-    ? await prisma.taskGroup.findUnique({ where: { id: task.groupId }, select: { leadUserId: true, podId: true } })
+    ? await prisma.taskGroup.findUnique({ where: { id: task.groupId }, select: { id: true, leadUserId: true, podId: true } })
     : null;
   return { task, group };
 }

@@ -8,6 +8,7 @@ import {
   canViewAllProjectGroups,
   clusterHeadReachesProject,
   isAdmin,
+  isLeadOfGroup,
 } from "@/lib/permissions";
 import { getGroupAssigneePool } from "@/lib/task-assignment";
 import { notifyUsers } from "@/lib/notifications";
@@ -43,7 +44,7 @@ async function poolFor(user: CurrentUser, project: Awaited<ReturnType<typeof loa
     for (const u of everyone) ids.add(u.id);
   } else {
     const oversees = canViewAllProjectGroups(user, project) || clusterHeadReachesProject(user, project);
-    const groups = oversees ? project.taskGroups : project.taskGroups.filter((g) => g.leadUserId === user.id);
+    const groups = oversees ? project.taskGroups : project.taskGroups.filter((g) => isLeadOfGroup(user, g));
     for (const pool of await Promise.all(groups.map((g) => getGroupAssigneePool(g, project.clusterId)))) {
       for (const p of pool) ids.add(p.id);
     }

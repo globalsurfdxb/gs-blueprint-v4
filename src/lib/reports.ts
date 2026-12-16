@@ -2,7 +2,7 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { formatDate } from "@/lib/format";
 import type { CurrentUser } from "@/lib/auth";
-import { isAdmin, isContributor, hasPermission } from "@/lib/permissions";
+import { isAdmin, isContributor, hasPermission, ledGroupsWhere } from "@/lib/permissions";
 import { PERMISSION } from "@/lib/access/catalog";
 import { daysOverdue } from "@/lib/timezone";
 import { secondsSince } from "@/lib/format";
@@ -100,9 +100,9 @@ function getReportScopeRaw(user: CurrentUser): ReportScope {
       label: "Your team",
       // A Lead restricted to their own tasks (Admin setting) only reports on those.
       taskWhere: user.restrictToOwnTasks
-        ? { group: { leadUserId: user.id }, OR: [{ assignedToId: user.id }, { createdById: user.id }] }
-        : { group: { leadUserId: user.id } },
-      projectWhere: { taskGroups: { some: { leadUserId: user.id } } },
+        ? { group: ledGroupsWhere(user), OR: [{ assignedToId: user.id }, { createdById: user.id }] }
+        : { group: ledGroupsWhere(user) },
+      projectWhere: { taskGroups: { some: ledGroupsWhere(user) } },
     };
   }
 

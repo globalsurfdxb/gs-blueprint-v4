@@ -1,7 +1,7 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
 import type { CurrentUser } from "@/lib/auth";
-import { isAdmin, isClusterHeadOf, getClusterHeadPodRestriction, canManageSprints } from "@/lib/permissions";
+import { isAdmin, isClusterHeadOf, getClusterHeadPodRestriction, canManageSprints, isLeadOfGroup } from "@/lib/permissions";
 import { isBottleneck } from "@/lib/dashboard";
 import { daysOverdue } from "@/lib/timezone";
 import { secondsSince } from "@/lib/format";
@@ -42,7 +42,7 @@ export type SprintProgressData = {
  * Cluster Head, an Account Manager of the cluster, or the Lead who owns the group). Shared by Sprints and Bugs. */
 export function groupInScope(
   user: CurrentUser,
-  g: { leadUserId: string; clusterId: string | null; podId: string | null; project: { clusterId: string } },
+  g: { id: string; leadUserId: string; clusterId: string | null; podId: string | null; project: { clusterId: string } },
 ): boolean {
   if (isAdmin(user)) return true;
   // Cluster Head of the group's cluster (its snapshotted cluster, falling back to the
@@ -56,8 +56,8 @@ export function groupInScope(
   // An Account Manager (cluster-scoped Account/Client Services) oversees every project whose home cluster is
   // theirs, so those projects' Sprints and Bugs show up for them too (read-only — they manage neither).
   if (user.roles.some((r) => r.role === "ACCOUNT_CLIENT_SERVICES" && r.clusterId === g.project.clusterId)) return true;
-  // The Lead who owns the group.
-  return g.leadUserId === user.id;
+  // The Lead who owns the group, or one of its co-Leads.
+  return isLeadOfGroup(user, g);
 }
 
 export async function getSprintProgressData(user: CurrentUser): Promise<SprintProgressData> {
@@ -189,6 +189,7 @@ export async function getSprintProjectIds(user: CurrentUser): Promise<string[]> 
     prisma.taskGroup.findMany({
       where: { pod: { sprintWorkflowEnabled: true }, project: { archivedAt: null } },
       select: {
+        id: true,
         leadUserId: true,
         clusterId: true,
         podId: true,
@@ -285,7 +286,7 @@ export async function getSprintList(projectIds: string[], user: CurrentUser): Pr
     }),
     prisma.taskGroup.findMany({
       where: { projectId: { in: projectIds }, pod: { sprintWorkflowEnabled: true } },
-      select: { leadUserId: true, clusterId: true, podId: true, project: { select: { id: true, clusterId: true } } },
+      select: { id: true, leadUserId: true, clusterId: true, podId: true, project: { select: { id: true, clusterId: true } } },
     }),
     prisma.projectMember.findMany({ where: { userId: user.id, projectId: { in: projectIds } }, select: { projectId: true } }),
   ]);

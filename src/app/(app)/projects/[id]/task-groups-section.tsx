@@ -13,6 +13,7 @@ import { Select } from "@/components/select";
 import { SprintProgress } from "@/components/sprint-progress";
 import { bugCountsOf } from "@/lib/bug-sprints";
 import { CatalogButton } from "./catalog-button";
+import { CoLeadsEditor, type CoLead } from "./co-leads-editor";
 
 type GroupTask = {
   id: string;
@@ -41,6 +42,12 @@ type GroupCard = {
   /** This group's discipline has a Task Catalog AND the viewer may bulk-add from it (the same gate the action enforces). */
   canUseCatalog: boolean;
   canRemove: boolean;
+  /** Other Leads of the department who co-lead this team on this project (TaskGroupCoLead). */
+  coLeads: CoLead[];
+  /** The viewer attaches/removes teams here, so may also add and remove co-Leads. */
+  canManageCoLeads: boolean;
+  coLeadOptions: { id: string; label: string }[];
+  department: string | null;
   totalSeconds: number | null;
   // Team Capacity (hrs/wk) — only shown on Development/QA teams (isDevQa).
   isDevQa: boolean;
@@ -301,6 +308,8 @@ export function TaskGroupsSection({
   availableLeadRoles,
   attachAction,
   removeAction,
+  addCoLeadAction,
+  removeCoLeadAction,
   setCapacityAction,
 }: {
   projectId: string;
@@ -310,9 +319,13 @@ export function TaskGroupsSection({
   availableLeadRoles: { id: string; label: string }[];
   attachAction: (formData: FormData) => void;
   removeAction: (groupId: string, formData: FormData) => void;
+  addCoLeadAction: (groupId: string, formData: FormData) => void;
+  removeCoLeadAction: (groupId: string, coLeadId: string, formData: FormData) => void;
   setCapacityAction: (groupId: string, formData: FormData) => void;
 }) {
   const [ownerFilter, setOwnerFilter] = useState("all");
+  // The team whose co-Leads editor is open (one at a time).
+  const [coLeadsOpen, setCoLeadsOpen] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState("all");
   const drawer = useTaskDrawer();
   const canCreateAny = groupCards.some((g) => g.canCreateTask);
@@ -383,6 +396,10 @@ export function TaskGroupsSection({
                   <h3 className="text-[15px] font-semibold leading-snug">{g.name}</h3>
                   <p className="mt-0.5 text-sm text-gs-gray">
                     Lead: {g.leadName}
+                    {(() => {
+                      const active = g.coLeads.filter((c) => !c.inactive);
+                      return active.length > 0 ? ` · Co-Lead${active.length > 1 ? "s" : ""}: ${active.map((c) => c.name).join(", ")}` : null;
+                    })()}
                     {g.totalSeconds !== null && ` · ${formatSeconds(g.totalSeconds)} logged`}
                   </p>
                 </div>
@@ -391,6 +408,16 @@ export function TaskGroupsSection({
                 </div>
                 <div className="flex items-center gap-3 sm:justify-self-end">
                   {g.canUseCatalog && <CatalogButton groupId={g.id} />}
+                  {g.canManageCoLeads && (
+                    <button
+                      type="button"
+                      onClick={() => setCoLeadsOpen((open) => (open === g.id ? null : g.id))}
+                      aria-expanded={coLeadsOpen === g.id}
+                      className="whitespace-nowrap text-xs text-gs-gray hover:underline"
+                    >
+                      {coLeadsOpen === g.id ? "Close co-Leads" : "Co-Leads"}
+                    </button>
+                  )}
                   {g.canRemove && (
                     <ActionForm action={removeWithId}>
                       <button type="submit" className="text-xs text-gs-gray hover:underline">
@@ -400,6 +427,17 @@ export function TaskGroupsSection({
                   )}
                 </div>
               </header>
+              {g.canManageCoLeads && coLeadsOpen === g.id && (
+                <CoLeadsEditor
+                  groupId={g.id}
+                  leadName={g.leadName}
+                  department={g.department}
+                  coLeads={g.coLeads}
+                  options={g.coLeadOptions}
+                  addAction={addCoLeadAction}
+                  removeAction={removeCoLeadAction}
+                />
+              )}
               {g.isDevQa && (
                 <div className="border-b border-gs-gray/10 px-4 py-2.5">
                   <TeamCapacity groupId={g.id} capacity={g.capacity} canEdit={g.canEditCapacity} action={setCapacityAction} />

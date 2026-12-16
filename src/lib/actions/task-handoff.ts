@@ -12,6 +12,7 @@ import {
   DESIGN_POD_NAME,
 } from "@/lib/permissions";
 import { notifyUsers } from "@/lib/notifications";
+import { withCoLeads } from "@/lib/co-leads";
 import { subtractWorkingDays } from "@/lib/format";
 import type { Task, TaskGroup, Pod } from "@/generated/prisma/client";
 import { runAction } from "@/lib/run-action";
@@ -143,7 +144,7 @@ export async function sendTaskToNextGroup(taskId: string, formData: FormData) {
     actingUserId: user.id,
   });
 
-  await notifyUsers([destinationGroup.leadUserId], {
+  await notifyUsers(await withCoLeads([destinationGroup], user.id), {
     type: "TASK_HANDOFF_RECEIVED",
     message: `"${task.name}" was handed off to your ${destinationGroup.name} group, continuing from a completed task${sourceGroup ? ` in ${sourceGroup.name}` : ""}.`,
     relatedTaskId: newTask.id,
@@ -210,7 +211,7 @@ export async function rejectAndReturnTask(taskId: string, _formData: FormData) {
     actingUserId: user.id,
   });
 
-  await notifyUsers([destinationGroup.leadUserId].filter((id) => id !== user.id), {
+  await notifyUsers((await withCoLeads([destinationGroup], user.id)).filter((id) => id !== user.id), {
     type: "TASK_HANDOFF_RECEIVED",
     message: `"${task.name}" was returned to your ${destinationGroup.name} group for rework.`,
     relatedTaskId: newTask.id,
@@ -272,7 +273,7 @@ export async function approveCalendarHandoffToDesign(taskId: string, _formData: 
   const newTask = await createHandoffTask({ sourceTask: task, destinationGroup: designGroup, actingUserId: user.id });
 
   await notifyUsers(
-    [designGroup.leadUserId].filter((id) => id !== user.id),
+    (await withCoLeads([designGroup], user.id)).filter((id) => id !== user.id),
     {
       type: "TASK_HANDOFF_RECEIVED",
       message: `"${task.name}" was approved by ${user.name} and handed off to your ${designGroup.name} group.`,
@@ -323,7 +324,7 @@ export async function requestCalendarRevision(taskId: string, formData: FormData
       await prisma.comment.create({ data: { taskId, authorId: user.id, text: `Revision requested: ${note}` } });
     }
 
-    await notifyUsers([task.assignedToId, task.group?.leadUserId].filter((id) => id !== user.id), {
+    await notifyUsers([task.assignedToId, ...(await withCoLeads([task.group], user.id))].filter((id) => id !== user.id), {
       type: "MOVED_TO_REVISION",
       message: `"${task.name}" was sent back for revision by ${user.name}${note ? `: ${note}` : "."}`,
       relatedTaskId: task.id,
@@ -391,7 +392,7 @@ export async function approveCalendarFinalDelivery(taskId: string, _formData: Fo
       : `"${task.name}" received final approval from ${user.name} — the Content Calendar entry is closed out.`;
 
   await notifyUsers(
-    [task.group.leadUserId, task.createdById].filter((id) => id !== user.id),
+    [...(await withCoLeads([task.group], user.id)), task.createdById].filter((id) => id !== user.id),
     {
       type: "COMPLETED",
       message,
