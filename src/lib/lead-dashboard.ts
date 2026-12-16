@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { formatDate } from "@/lib/format";
 import type { CurrentUser } from "@/lib/auth";
 import { daysOverdue } from "@/lib/timezone";
-import { SOCIAL_MEDIA_POD_NAME } from "@/lib/permissions";
+import { ledGroupsWhere, SOCIAL_MEDIA_POD_NAME } from "@/lib/permissions";
 import type { DashTask } from "@/lib/dashboard";
 
 // The Lead's own operational view (a lean counterpart to the Admin/Cluster Head oversight
@@ -37,7 +37,7 @@ export async function getLeadDashboardData(user: CurrentUser): Promise<LeadDashb
   const now = new Date();
 
   const groups = await prisma.taskGroup.findMany({
-    where: { leadUserId: user.id },
+    where: ledGroupsWhere(user),
     select: { id: true, podId: true, clusterId: true },
   });
 
@@ -63,7 +63,7 @@ export async function getLeadDashboardData(user: CurrentUser): Promise<LeadDashb
   const calendarProjectIds = groups.length
     ? (
         await prisma.taskGroup.findMany({
-          where: { leadUserId: user.id, pod: { name: SOCIAL_MEDIA_POD_NAME } },
+          where: { ...ledGroupsWhere(user), pod: { name: SOCIAL_MEDIA_POD_NAME } },
           select: { projectId: true },
         })
       ).map((g) => g.projectId)

@@ -88,7 +88,7 @@ export async function editTimeLog(projectId: string, taskId: string, timeLogId: 
   if (log.endTime === null) throw new Error("Stop the running timer before editing this entry.");
 
   const group = log.task.groupId
-    ? await prisma.taskGroup.findUnique({ where: { id: log.task.groupId }, select: { leadUserId: true, podId: true } })
+    ? await prisma.taskGroup.findUnique({ where: { id: log.task.groupId }, select: { id: true, leadUserId: true, podId: true } })
     : null;
   if (!canEditTimeLog(user, log.task.project, group)) {
     throw new Error("Only this cluster's Cluster Head can edit a logged time entry.");

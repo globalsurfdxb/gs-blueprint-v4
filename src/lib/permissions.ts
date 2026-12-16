@@ -1,7 +1,7 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
 import type { CurrentUser } from "@/lib/auth";
-import type { Project, Task, RoleName } from "@/generated/prisma/client";
+import type { Prisma, Project, Task, RoleName } from "@/generated/prisma/client";
 import { PERMISSION, type PermissionKey } from "@/lib/access/catalog";
 
 /** Does this user hold a flat, account-level permission — granted by their base role (editable in
@@ -23,7 +23,7 @@ export function hasPermission(user: CurrentUser, permission: PermissionKey) {
 export type ProjectWithGroups = Project & {
   taskGroups: { id: string; leadUserId: string; podId: string | null; pod?: { name: string } | null }[];
 };
-export type TaskGroupRef = { leadUserId: string; podId?: string | null };
+export type TaskGroupRef = { id: string; leadUserId: string; podId?: string | null };
 
 function hasRole(user: CurrentUser, role: string, clusterId?: string, podId?: string) {
   return user.roles.some(
@@ -167,12 +167,23 @@ export function isAccountClientServicesFor(user: CurrentUser, clusterId: string)
 
 /** Is this user the Lead who owns any Task Group on this project? Cross-cluster by design. */
 export function isProjectLead(user: CurrentUser, project: ProjectWithGroups) {
-  return project.taskGroups.some((g) => g.leadUserId === user.id);
+  return project.taskGroups.some((g) => isLeadOfGroup(user, g));
 }
 
-/** Is this user specifically the Lead who owns this one Task Group? */
+/**
+ * Does this user lead this one Task Group: as its named Lead, or as one of its co-Leads (TaskGroupCoLead, added on the
+ * project page)? Every "Lead of this group" check goes through here, so a co-Lead gets exactly what the named Lead gets.
+ */
 export function isLeadOfGroup(user: CurrentUser, group: TaskGroupRef) {
-  return group.leadUserId === user.id;
+  return group.leadUserId === user.id || user.coLedGroupIds.includes(group.id);
+}
+
+/** The Prisma filter for "Task Groups this user leads" (named Lead or co-Lead) — the query twin of isLeadOfGroup.
+ * Spread it into a TaskGroupWhereInput, e.g. `taskGroups: { some: { ...ledGroupsWhere(user), pod: … } }`. */
+export function ledGroupsWhere(user: CurrentUser): Prisma.TaskGroupWhereInput {
+  return user.coLedGroupIds.length > 0
+    ? { OR: [{ leadUserId: user.id }, { id: { in: user.coLedGroupIds } }] }
+    : { leadUserId: user.id };
 }
 
 // ---------- Clients ----------
@@ -960,12 +971,12 @@ export function canManageSprintWorkflow(user: CurrentUser) {
 export function canManageSprints(
   user: CurrentUser,
   project: ProjectWithGroups,
-  sprintEnabledGroups: { leadUserId: string }[],
+  sprintEnabledGroups: TaskGroupRef[],
 ) {
   return (
     isAdmin(user) ||
     clusterHeadReachesProject(user, project) ||
-    sprintEnabledGroups.some((g) => g.leadUserId === user.id)
+    sprintEnabledGroups.some((g) => isLeadOfGroup(user, g))
   );
 }
 
@@ -978,7 +989,7 @@ export function canManageSprints(
 export function canAssignTaskToSprint(
   user: CurrentUser,
   project: ProjectWithGroups,
-  sprintEnabledGroups: { leadUserId: string }[],
+  sprintEnabledGroups: TaskGroupRef[],
   task: { assignedToId: string | null; createdById: string },
 ) {
   return (
@@ -997,9 +1008,9 @@ export function canAssignTaskToSprint(
 export function canManageBugSprints(
   user: CurrentUser,
   project: ProjectWithGroups,
-  bugGroups: { leadUserId: string }[],
+  bugGroups: TaskGroupRef[],
 ) {
-  return isAdmin(user) || clusterHeadReachesProject(user, project) || bugGroups.some((g) => g.leadUserId === user.id);
+  return isAdmin(user) || clusterHeadReachesProject(user, project) || bugGroups.some((g) => isLeadOfGroup(user, g));
 }
 
 /** Filing ONE bug under a bug sprint: a bug-sprint manager, or the bug's own assignee / reporter —
@@ -1007,7 +1018,7 @@ export function canManageBugSprints(
 export function canAssignBugToBugSprint(
   user: CurrentUser,
   project: ProjectWithGroups,
-  bugGroups: { leadUserId: string }[],
+  bugGroups: TaskGroupRef[],
   bug: { assignedToId: string | null; createdById: string },
 ) {
   return canManageBugSprints(user, project, bugGroups) || bug.assignedToId === user.id || bug.createdById === user.id;
@@ -1058,7 +1069,7 @@ export function canCreateUrgentCalendarTask(
  */
 export function canViewContentCalendar(
   user: CurrentUser,
-  group: { leadUserId: string; clusterId: string | null; podId: string | null } | null,
+  group: { id: string; leadUserId: string; clusterId: string | null; podId: string | null } | null,
 ) {
   if (isAdmin(user)) return true;
   if (group === null) return false;

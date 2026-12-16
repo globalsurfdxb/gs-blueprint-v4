@@ -11,6 +11,7 @@ import {
   isAnyAccountClientServices,
   isAnyClusterHead,
   isLead,
+  ledGroupsWhere,
   SOCIAL_MEDIA_POD_NAME,
 } from "@/lib/permissions";
 import { getDashboardTaskScope, type DashTask } from "@/lib/dashboard";
@@ -54,11 +55,11 @@ export function urgentTaskWhere(user: CurrentUser): Prisma.TaskWhereInput {
 
   if (!user.restrictToOwnTasks) {
     if (isLead(user)) {
-      reach.push({ parentTaskId: null, group: { leadUserId: user.id } });
+      reach.push({ parentTaskId: null, group: ledGroupsWhere(user) });
       reach.push({
         parentTaskId: null,
         isUrgent: true,
-        project: { taskGroups: { some: { leadUserId: user.id, pod: { name: SOCIAL_MEDIA_POD_NAME } } } },
+        project: { taskGroups: { some: { ...ledGroupsWhere(user), pod: { name: SOCIAL_MEDIA_POD_NAME } } } },
       });
     }
 

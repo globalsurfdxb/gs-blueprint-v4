@@ -13,6 +13,10 @@ import { roleLabel, type RoleValue } from "@/lib/user-roles";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { PasswordInput } from "@/components/password-input";
 import { Select } from "@/components/select";
+import { addCoLeadLink, removeCoLeadLink } from "@/lib/actions/co-lead-links";
+import { canCoLeadWith } from "@/lib/co-lead-links";
+import { isCoLeadCandidate } from "@/lib/co-leads";
+import { CoLeadLinksEditor } from "./co-lead-links-editor";
 
 export default async function EditUserPage({ params }: { params: Promise<{ id: string }> }) {
   const currentUser = await getCurrentUser();
@@ -21,7 +25,7 @@ export default async function EditUserPage({ params }: { params: Promise<{ id: s
   }
 
   const { id } = await params;
-  const [user, clusters, activeUsers, { rolePermissionRows, roleSetLinks }, customRoles] = await Promise.all([
+  const [user, clusters, activeUsers, { rolePermissionRows, roleSetLinks }, customRoles, coLeadLinks, coLeadsWithThem] = await Promise.all([
     prisma.user.findUnique({
       where: { id },
       include: {
@@ -43,6 +47,25 @@ export default async function EditUserPage({ params }: { params: Promise<{ id: s
     }),
     loadRoleGrants(),
     prisma.customRole.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true, baseRole: true } }),
+    // Co-Lead links (LeadCoLeadLink): the Leads this person co-leads with, and who co-leads with them.
+    prisma.leadCoLeadLink.findMany({
+      where: { coLeadUserId: id },
+      orderBy: { createdAt: "asc" },
+      include: {
+        lead: {
+          select: {
+            name: true,
+            isActive: true,
+            taskGroupsLed: { select: { podId: true, clusterId: true, project: { select: { archivedAt: true } } } },
+          },
+        },
+      },
+    }),
+    prisma.leadCoLeadLink.findMany({
+      where: { leadUserId: id },
+      orderBy: { createdAt: "asc" },
+      select: { coLead: { select: { name: true } } },
+    }),
   ]);
 
   if (!user) notFound();
@@ -106,6 +129,25 @@ export default async function EditUserPage({ params }: { params: Promise<{ id: s
       label: `${u.name} — ${u.roles[0] ? roleLabel(u.roles[0]) : "No role"}${u.roles[0]?.pod ? ` · ${u.roles[0].pod.name}` : ""}${sameRole(u) ? " (same role)" : ""}`,
     }));
   const defaultTargetId = activeUsers.find(sameRole)?.id ?? "";
+
+  // Co-Lead links: shown for a Lead, or for anyone who still has links (e.g. their role changed since).
+  const isLeadRole = roleRow?.role === "LEAD";
+  const linkedLeadIds = new Set(coLeadLinks.map((l) => l.leadUserId));
+  const coLeadLinkRows = coLeadLinks.map((l) => ({
+    id: l.id,
+    leadName: l.lead.name,
+    // The Lead's teams this link reaches: on live projects, in this person's department.
+    teams: l.lead.taskGroupsLed.filter(
+      (g) => g.project.archivedAt === null && !!roleRow && isCoLeadCandidate(roleRow, g),
+    ).length,
+    leadInactive: !l.lead.isActive,
+  }));
+  const coLeadLinkOptions =
+    isLeadRole && user.isActive
+      ? activeUsers
+          .filter((u) => !linkedLeadIds.has(u.id) && u.roles.some((l) => canCoLeadWith(roleRow, l)))
+          .map((u) => ({ id: u.id, label: `${u.name}${u.roles[0]?.pod ? ` · ${u.roles[0].pod.name}` : ""}` }))
+      : [];
 
   return (
     <div className="page-md">
@@ -215,6 +257,19 @@ export default async function EditUserPage({ params }: { params: Promise<{ id: s
           Update Password
         </SubmitButton>
       </ActionForm>
+
+      {(isLeadRole || coLeadLinkRows.length > 0 || coLeadsWithThem.length > 0) && (
+        <CoLeadLinksEditor
+          userName={user.name}
+          isLead={isLeadRole && user.isActive}
+          department={roleRow?.pod?.name ?? null}
+          links={coLeadLinkRows}
+          options={coLeadLinkOptions}
+          coLeadsWithThem={coLeadsWithThem.map((c) => c.coLead.name)}
+          addAction={addCoLeadLink.bind(null, user.id)}
+          removeAction={removeCoLeadLink.bind(null, user.id)}
+        />
+      )}
 
       {canDelete && (
         <div className="mt-4">

@@ -18,6 +18,7 @@ import {
   canEditTaskDescription,
 } from "@/lib/permissions";
 import { notifyUsers } from "@/lib/notifications";
+import { withCoLeads } from "@/lib/co-leads";
 import { runAction } from "@/lib/run-action";
 
 const PRIORITY_VALUES = ["LOW", "MEDIUM", "HIGH", "URGENT"] as const;
@@ -221,25 +222,21 @@ async function createTaskCore(projectId: string, formData: FormData): Promise<st
   if (isBug) {
     // The bug was routed to the Lead for triage (v1.24) — notify them it needs assigning to a
     // developer, unless the Lead created it themselves.
-    if (group.leadUserId !== user.id) {
-      await notifyUsers([group.leadUserId], {
-        type: "TASK_ASSIGNED",
-        message: `${user.name} reported a bug "${task.name}" in your group — assign it for triage.`,
-        relatedTaskId: task.id,
-        relatedProjectId: projectId,
-      });
-    }
+    await notifyUsers((await withCoLeads([group], user.id)).filter((id) => id !== user.id), {
+      type: "TASK_ASSIGNED",
+      message: `${user.name} reported a bug "${task.name}" in your group — assign it for triage.`,
+      relatedTaskId: task.id,
+      relatedProjectId: projectId,
+    });
   } else if (selfCreate) {
     // Notify the group's Lead that work landed in their group that they didn't assign
     // ("Task Self-Created", PRD 8.7) — skip if the creator somehow is the Lead.
-    if (group.leadUserId !== user.id) {
-      await notifyUsers([group.leadUserId], {
-        type: "TASK_ASSIGNED",
-        message: `${user.name} self-created and took "${task.name}" in your group.`,
-        relatedTaskId: task.id,
-        relatedProjectId: projectId,
-      });
-    }
+    await notifyUsers((await withCoLeads([group], user.id)).filter((id) => id !== user.id), {
+      type: "TASK_ASSIGNED",
+      message: `${user.name} self-created and took "${task.name}" in your group.`,
+      relatedTaskId: task.id,
+      relatedProjectId: projectId,
+    });
   } else {
     await notifyUsers([task.assignedToId], {
       type: "TASK_ASSIGNED",
@@ -412,6 +409,7 @@ export async function reassignTask(taskId: string, formData: FormData) {
     ? await prisma.taskGroup.findUnique({
         where: { id: task.groupId },
         select: {
+          id: true,
           leadUserId: true,
           podId: true,
           clusterId: true,
@@ -420,7 +418,7 @@ export async function reassignTask(taskId: string, formData: FormData) {
       })
     : null;
 
-  const groupRef = group ? { leadUserId: group.leadUserId, podId: group.podId } : null;
+  const groupRef = group ? { id: group.id, leadUserId: group.leadUserId, podId: group.podId } : null;
   const leadPath = canReassignTask(user, groupRef, task);
   const bugPath =
     !leadPath &&
@@ -505,7 +503,7 @@ export async function deleteTask(taskId: string, _formData: FormData) {
   if (!task) throw new Error("Task not found.");
 
   const group = task.groupId
-    ? await prisma.taskGroup.findUnique({ where: { id: task.groupId }, select: { leadUserId: true, podId: true } })
+    ? await prisma.taskGroup.findUnique({ where: { id: task.groupId }, select: { id: true, leadUserId: true, podId: true } })
     : null;
 
   // WHO: creator, group Lead, or Admin (PRD 8.2).

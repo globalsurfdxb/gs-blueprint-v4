@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { canAdvanceTask, canRecordBugVerdict, canToggleHoldTask, isSocialMediaProjectReviewer } from "@/lib/permissions";
 import { notifyUsers } from "@/lib/notifications";
+import { withCoLeads } from "@/lib/co-leads";
 import { notifyTaskCompleted } from "@/lib/task-completion-notify";
 import { runAction } from "@/lib/run-action";
 import { computeStatusOptions, explainBlockedMove } from "@/lib/task-status-flow";
@@ -77,7 +78,7 @@ async function submitForReviewCore(taskId: string): Promise<Done> {
   if (task.assignedToId) await stopOpenTimers(taskId, new Date(), task.assignedToId);
 
   // The group Lead reviews it, and so does whoever assigned it (when that is someone else).
-  await notifyUsers([group?.leadUserId, task.createdById === user.id ? null : task.createdById], {
+  await notifyUsers([...(await withCoLeads([group], user.id)), task.createdById === user.id ? null : task.createdById], {
     type: "SUBMITTED_FOR_REVIEW",
     message: `"${task.name}" was submitted for review by ${user.name}.`,
     relatedTaskId: task.id,
@@ -153,7 +154,7 @@ async function sendToRevisionCore(taskId: string): Promise<Done> {
   await logBugStatusEvent(task, "REVISION", user.id);
 
   if (group) {
-    await notifyUsers([group.leadUserId], {
+    await notifyUsers(await withCoLeads([group], user.id), {
       type: "MOVED_TO_REVISION",
       message: `"${task.name}" was sent to revision.`,
       relatedTaskId: task.id,

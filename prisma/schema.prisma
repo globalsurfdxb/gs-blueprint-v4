@@ -182,6 +182,11 @@ model User {
   accessRoleGrants     UserAccessRole[]
   accessRolesCreated   AccessRole[]        @relation("AccessRoleCreatedBy")
   customRolesCreated   CustomRole[]        @relation("CustomRoleCreatedBy")
+  taskGroupsCoLed      TaskGroupCoLead[]   @relation("TaskGroupCoLeadUser")
+  coLeadsAdded         TaskGroupCoLead[]   @relation("TaskGroupCoLeadAddedBy")
+  coLeadLinks          LeadCoLeadLink[]    @relation("LeadCoLeadLinkCoLead")
+  coLeadLinksAsLead    LeadCoLeadLink[]    @relation("LeadCoLeadLinkLead")
+  coLeadLinksAdded     LeadCoLeadLink[]    @relation("LeadCoLeadLinkAddedBy")
 
   @@map("users")
 }
@@ -701,10 +706,52 @@ model TaskGroup {
   addedBy    User?    @relation("TaskGroupAddedBy", fields: [addedById], references: [id])
   createdAt  DateTime @default(now()) @map("created_at")
 
-  tasks Task[]
+  tasks   Task[]
+  coLeads TaskGroupCoLead[]
 
   @@unique([projectId, leadUserId])
   @@map("task_groups")
+}
+
+// Co-Leads: more Leads of the same team on one project, beside its named Lead (e.g. Sneha leads a project's Social
+// Media team and Neha co-leads it). A co-Lead gets everything the named Lead gets on that team: its tasks, reviews,
+// Content Calendar, dashboard figures and Lead notifications (isLeadOfGroup and ledGroupsWhere in permissions.ts,
+// withCoLeads in co-leads.ts). Added on the project page by whoever manages its teams, from the team's own department.
+// Only counts while the person holds a Lead role.
+model TaskGroupCoLead {
+  id        String    @id @default(cuid())
+  groupId   String    @map("group_id")
+  group     TaskGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  userId    String    @map("user_id")
+  user      User      @relation("TaskGroupCoLeadUser", fields: [userId], references: [id], onDelete: Cascade)
+  addedById String?   @map("added_by_id")
+  addedBy   User?     @relation("TaskGroupCoLeadAddedBy", fields: [addedById], references: [id], onDelete: SetNull)
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  @@unique([groupId, userId])
+  @@index([userId])
+  @@map("task_group_co_leads")
+}
+
+// Co-Lead links: one Lead co-leads EVERY team another Lead leads, on every project, now and later (e.g. Neha co-leads
+// with Sneha). Set once by an Admin in Users & Roles, on the co-Lead's page; both must be Leads of the same department.
+// It grants exactly what a TaskGroupCoLead row grants, on each of the Lead's teams in that department (auth.ts folds
+// these teams into coLedGroupIds; co-lead-links.ts adds the co-Lead to those teams' Lead notifications). Only counts
+// while the co-Lead holds a Lead role. Self-contained: removing this model, co-lead-links.ts and the
+// "co-lead links" calls leaves per-project co-Leads exactly as they were.
+model LeadCoLeadLink {
+  id           String   @id @default(cuid())
+  leadUserId   String   @map("lead_user_id")
+  lead         User     @relation("LeadCoLeadLinkLead", fields: [leadUserId], references: [id], onDelete: Cascade)
+  coLeadUserId String   @map("co_lead_user_id")
+  coLead       User     @relation("LeadCoLeadLinkCoLead", fields: [coLeadUserId], references: [id], onDelete: Cascade)
+  addedById    String?  @map("added_by_id")
+  addedBy      User?    @relation("LeadCoLeadLinkAddedBy", fields: [addedById], references: [id], onDelete: SetNull)
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@unique([leadUserId, coLeadUserId])
+  @@index([coLeadUserId])
+  @@map("lead_co_lead_links")
 }
 
 model Task {

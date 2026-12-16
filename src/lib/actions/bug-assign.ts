@@ -32,7 +32,7 @@ async function assignInProject(user: CurrentUser, projectId: string, taskIds: st
   for (const bug of bugs) {
     const g = bug.group;
     if (!g || !g.pod?.bugTrackingEnabled) continue;
-    if (!canReassignTask(user, { leadUserId: g.leadUserId, podId: g.podId }, bug)) continue;
+    if (!canReassignTask(user, { id: g.id, leadUserId: g.leadUserId, podId: g.podId }, bug)) continue;
     if (bug.assignedToId === assigneeId) continue;
     let pool = pools.get(g.id);
     if (!pool) {

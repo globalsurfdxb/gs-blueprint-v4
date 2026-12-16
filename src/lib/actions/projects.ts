@@ -18,6 +18,7 @@ import {
   isAdmin,
 } from "@/lib/permissions";
 import { notifyUsers } from "@/lib/notifications";
+import { isCoLeadCandidate } from "@/lib/co-leads";
 import { runAction } from "@/lib/run-action";
 
 const PROJECT_STATUS_VALUES = ["PLANNING", "ACTIVE", "PAUSED", "COMPLETED", "CANCELLED"] as const;
@@ -301,6 +302,28 @@ export async function attachTaskGroup(projectId: string, formData: FormData) {
   if (existing) {
     throw new Error("This Lead already has a Task Group on this project.");
   }
+  const coLeading = await prisma.taskGroupCoLead.findFirst({
+    where: { userId: group.userId, group: { projectId } },
+    select: { group: { select: { name: true } } },
+  });
+  if (coLeading) {
+    throw new Error(`This Lead already co-leads the ${coLeading.group.name} team on this project.`);
+  }
+  // Co-Lead links: nor someone who co-leads, through a link in Users & Roles, a team of their department here.
+  const linkedHere = await prisma.leadCoLeadLink.findFirst({
+    where: {
+      coLeadUserId: group.userId,
+      lead: {
+        taskGroupsLed: {
+          some: { projectId, ...(group.podId ? { podId: group.podId } : { podId: null, clusterId: group.clusterId }) },
+        },
+      },
+    },
+    select: { lead: { select: { name: true } } },
+  });
+  if (linkedHere) {
+    throw new Error(`This Lead already co-leads ${linkedHere.lead.name}'s team on this project (they co-lead every team ${linkedHere.lead.name} leads).`);
+  }
 
   await prisma.taskGroup.create({
     data: {
@@ -344,6 +367,75 @@ export async function removeTaskGroup(projectId: string, groupId: string, _formD
   await prisma.taskGroup.delete({ where: { id: groupId } });
 
   revalidatePath(`/projects/${projectId}`);
+  });
+}
+
+/** Loads a team on this project and checks the caller manages it — the same people who attach and remove teams. */
+async function manageableGroup(projectId: string, groupId: string) {
+  const user = await getCurrentUser();
+  if (!user) throw new Error("Not signed in.");
+  const project = await prisma.project.findUnique({ where: { id: projectId } });
+  if (!project) throw new Error("Project not found.");
+  const group = await prisma.taskGroup.findUnique({ where: { id: groupId } });
+  if (!group || group.projectId !== projectId) throw new Error("Task Group not found.");
+  if (!canManageTaskGroups(user, project) || !canManageThisGroup(user, project, group)) {
+    throw new Error("Only Admin, the project's Cluster Head, or Account/Client Services can change a team's co-Leads.");
+  }
+  return { user, project, group };
+}
+
+/**
+ * Add a co-Lead to one team on one project (TaskGroupCoLead): another Lead of the same department who then leads the
+ * team beside its named Lead — the same tasks, reviews, Content Calendar, dashboard and Lead notifications.
+ */
+export async function addCoLead(projectId: string, groupId: string, formData: FormData) {
+  return runAction(async () => {
+    const { user, project, group } = await manageableGroup(projectId, groupId);
+    const userId = String(formData.get("userId") ?? "");
+    if (!userId) throw new Error("Choose a Lead to add.");
+    if (userId === group.leadUserId) throw new Error("They already lead this team.");
+
+    const person = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { name: true, isActive: true, roles: { select: { role: true, podId: true, clusterId: true } } },
+    });
+    if (!person || !person.isActive) throw new Error("Choose an active person.");
+    if (!person.roles.some((r) => isCoLeadCandidate(r, group))) {
+      throw new Error(`${person.name} isn't a Lead of this team's department, so can't co-lead it.`);
+    }
+    // One place per person on a project: someone who already leads a team here isn't also made co-Lead of another.
+    const ownTeam = await prisma.taskGroup.findFirst({ where: { projectId, leadUserId: userId }, select: { name: true } });
+    if (ownTeam) throw new Error(`${person.name} already leads the ${ownTeam.name} team on this project.`);
+
+    const existing = await prisma.taskGroupCoLead.findUnique({ where: { groupId_userId: { groupId, userId } } });
+    if (existing) throw new Error(`${person.name} already co-leads this team.`);
+    // Co-Lead links: already a co-Lead here through a link to the named Lead (Users & Roles).
+    const link = await prisma.leadCoLeadLink.findUnique({
+      where: { leadUserId_coLeadUserId: { leadUserId: group.leadUserId, coLeadUserId: userId } },
+      select: { lead: { select: { name: true } } },
+    });
+    if (link) {
+      throw new Error(`${person.name} already co-leads this team: they co-lead every team ${link.lead.name} leads (set in Users & Roles).`);
+    }
+
+    await prisma.taskGroupCoLead.create({ data: { groupId, userId, addedById: user.id } });
+    await notifyUsers([userId], {
+      type: "PROJECT_ASSIGNED",
+      message: `You are now a co-Lead of the ${group.name} team on project "${project.name}".`,
+      relatedProjectId: projectId,
+    });
+    revalidatePath(`/projects/${projectId}`);
+  });
+}
+
+/** Remove a co-Lead from a team. Their access to it ends on their next page load; the team's tasks stay as they are. */
+export async function removeCoLead(projectId: string, groupId: string, coLeadId: string, _formData: FormData) {
+  return runAction(async () => {
+    await manageableGroup(projectId, groupId);
+    const row = await prisma.taskGroupCoLead.findUnique({ where: { id: coLeadId } });
+    if (!row || row.groupId !== groupId) throw new Error("That co-Lead was already removed.");
+    await prisma.taskGroupCoLead.delete({ where: { id: coLeadId } });
+    revalidatePath(`/projects/${projectId}`);
   });
 }
 
