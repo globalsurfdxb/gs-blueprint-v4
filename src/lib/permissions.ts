@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import type { CurrentUser } from "@/lib/auth";
 import type { Prisma, Project, Task, RoleName } from "@/generated/prisma/client";
 import { PERMISSION, type PermissionKey } from "@/lib/access/catalog";
+import { mentionedIds } from "@/lib/mention-format";
 
 /** Does this user hold a flat, account-level permission — granted by their base role (editable in
  * Admin → Roles & Permissions, see getCurrentUser) or by an assigned Permission Set? Account-wide
@@ -197,6 +198,32 @@ export function ledGroupsWhere(user: CurrentUser): Prisma.TaskGroupWhereInput {
   return user.coLedGroupIds.length > 0
     ? { OR: [{ leadUserId: user.id }, { id: { in: user.coLedGroupIds } }] }
     : { leadUserId: user.id };
+}
+
+/** The pod a team member belongs to: the one on their Lead or Contributor role. Null for anyone without one (Admin,
+ * Manager, Cluster Head, Account/Client Services, a Contributor with no pod). */
+function ownTeamPodId(user: CurrentUser): string | null {
+  return user.roles.find((r) => (r.role === "LEAD" || r.role === "CONTRIBUTOR") && r.podId)?.podId ?? null;
+}
+
+/**
+ * Sprints are project-wide, so being added to a project's team would otherwise show a team member every sprint on it.
+ * A Lead or Contributor in a pod (SEO, Dev, …) sees a project's sprints through its project team only when their own
+ * team works on that project: a team (Task Group) of their pod, or one they lead or co-lead. Sprints holding their own
+ * tasks stay visible regardless (callers keep that route). Anyone without a pod is unaffected: always true.
+ */
+export function ownTeamWorksOn(user: CurrentUser, groups: TaskGroupRef[]) {
+  const podId = ownTeamPodId(user);
+  if (podId === null) return true;
+  return groups.some((g) => g.podId === podId || isLeadOfGroup(user, g));
+}
+
+/** The query twin of ownTeamWorksOn: the projects where the member's own team works, or undefined (no filter) for
+ * anyone the rule doesn't apply to. */
+export function ownTeamProjectWhere(user: CurrentUser): Prisma.ProjectWhereInput | undefined {
+  const podId = ownTeamPodId(user);
+  if (podId === null) return undefined;
+  return { taskGroups: { some: { OR: [{ podId }, ledGroupsWhere(user)] } } };
 }
 
 // ---------- Clients ----------
@@ -408,7 +435,30 @@ export function canOverseeGroup(user: CurrentUser, project: Project, group: Task
   return canViewAllProjectGroups(user, project) || clusterHeadInPodScope(user, project.clusterId, group.podId ?? null);
 }
 
-export async function canViewProject(user: CurrentUser, project: ProjectWithGroups): Promise<boolean> {
+/**
+ * The per-person database facts canViewProject reads, loaded once for the whole project. Pass them when checking many
+ * people against one project (e.g. who can be @mentioned), so the check runs without a query per person.
+ */
+export type ProjectAccessFacts = { assigneeIds: Set<string>; memberIds: Set<string>; openStudioTicket: boolean };
+
+export async function loadProjectAccessFacts(projectId: string): Promise<ProjectAccessFacts> {
+  const [assignees, members, ticket] = await Promise.all([
+    prisma.task.findMany({
+      where: { projectId, assignedToId: { not: null } },
+      select: { assignedToId: true },
+      distinct: ["assignedToId"],
+    }),
+    prisma.projectMember.findMany({ where: { projectId }, select: { userId: true } }),
+    prisma.studioTicket.findFirst({ where: { projectId, status: "OPEN" }, select: { id: true } }),
+  ]);
+  return {
+    assigneeIds: new Set(assignees.map((t) => t.assignedToId!)),
+    memberIds: new Set(members.map((m) => m.userId)),
+    openStudioTicket: ticket !== null,
+  };
+}
+
+export async function canViewProject(user: CurrentUser, project: ProjectWithGroups, facts?: ProjectAccessFacts): Promise<boolean> {
   if (isAdmin(user)) return true;
 
   // Cluster Head and Account/Client Services are designed for full-cluster oversight — any
@@ -433,19 +483,21 @@ export async function canViewProject(user: CurrentUser, project: ProjectWithGrou
 
   // A Lead or Contributor with no Task Group here can still see the project if it
   // contains a task assigned to them.
-  const ownTaskOnProject = await prisma.task.findFirst({
-    where: { projectId: project.id, assignedToId: user.id },
-    select: { id: true },
-  });
+  const ownTaskOnProject = facts
+    ? facts.assigneeIds.has(user.id)
+    : (await prisma.task.findFirst({ where: { projectId: project.id, assignedToId: user.id }, select: { id: true } })) !== null;
   if (ownTaskOnProject) return true;
 
   // ...or if a Lead / Cluster Head / Admin added them to the project's team.
-  const onProjectTeam = await prisma.projectMember.findUnique({
-    where: { projectId_userId: { projectId: project.id, userId: user.id } },
-    select: { id: true },
-  });
+  const onProjectTeam = facts
+    ? facts.memberIds.has(user.id)
+    : (await prisma.projectMember.findUnique({
+        where: { projectId_userId: { projectId: project.id, userId: user.id } },
+        select: { id: true },
+      })) !== null;
   if (onProjectTeam) return true;
 
+  if (facts) return facts.openStudioTicket && isCreativeStudioMember(user);
   return hasOpenStudioTicketAccess(user, project.id);
 }
 
@@ -456,8 +508,34 @@ export async function canViewProject(user: CurrentUser, project: ProjectWithGrou
  * The task's creator can also always see it — otherwise a Lead who creates a task
  * directly in a different team's group (cross-team task creation) would lose track of
  * their own hand-off the moment it's assigned to someone else.
+ * Anyone else involved in the project can open a task once they're @mentioned in one of its comments (isTaggedOnTask).
  */
 export async function canViewTask(
+  user: CurrentUser,
+  project: ProjectWithGroups,
+  task: Task,
+): Promise<boolean> {
+  if (await canViewTaskDirectly(user, project, task)) return true;
+  if (user.restrictToOwnTasks) return false;
+  return isTaggedOnTask(user, project, task);
+}
+
+/**
+ * Tagged on the task: someone who could open it @mentioned this person in a comment, so they may open it too (read it
+ * and reply) for as long as that mention stays in a comment and they can still open the project. Every mention is
+ * checked when the comment is saved (resolveMentions), so only people involved in the project can be tagged.
+ */
+async function isTaggedOnTask(user: CurrentUser, project: ProjectWithGroups, task: Task): Promise<boolean> {
+  const comments = await prisma.comment.findMany({
+    where: { taskId: task.id, text: { contains: `](${user.id})` } },
+    select: { text: true },
+  });
+  if (!comments.some((c) => mentionedIds(c.text).includes(user.id))) return false;
+  return canViewProject(user, project);
+}
+
+/** canViewTask without the @mention grant: the access a person has to the task before anyone tags them on it. */
+export async function canViewTaskDirectly(
   user: CurrentUser,
   project: ProjectWithGroups,
   task: Task,
@@ -829,12 +907,16 @@ export function canToggleHoldTask(user: CurrentUser, group: TaskGroupRef | null)
   return isAdmin(user) || (group !== null && isLeadOfGroup(user, group));
 }
 
+/** Anyone with a role in the Creative Studio cluster: they can open a project while it has an open studio ticket. */
+function isCreativeStudioMember(user: CurrentUser) {
+  return user.roles.some((r) => r.cluster?.name === "Creative Studio");
+}
+
 export async function hasOpenStudioTicketAccess(
   user: CurrentUser,
   projectId: string,
 ): Promise<boolean> {
-  const isStudioMember = user.roles.some((r) => r.cluster?.name === "Creative Studio");
-  if (!isStudioMember) return false;
+  if (!isCreativeStudioMember(user)) return false;
 
   const openTicket = await prisma.studioTicket.findFirst({
     where: { projectId, status: "OPEN" },

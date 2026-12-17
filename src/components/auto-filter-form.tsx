@@ -15,6 +15,9 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
  *
  * A "Custom range" choice isn't applied until its dates are both filled in — otherwise picking
  * "Custom" would refresh the page with an empty, invalid range.
+ *
+ * Fields that change without a native change event (a date picked from DateInput's calendar, a range
+ * from DateRangeFilter) send a bubbling "filterchange" event instead, which applies the form the same way.
  */
 export function AutoFilterForm({ className, children }: { className?: string; children: React.ReactNode }) {
   const formRef = useRef<HTMLFormElement>(null);
@@ -58,21 +61,37 @@ export function AutoFilterForm({ className, children }: { className?: string; ch
     });
   }
 
+  /** With a "Custom range" chosen, wait until every date field holds a date. DateInput's value lives in its hidden
+   * input (marked data-date-input). Read when the timer fires, after React has written the latest values. */
+  function readyToApply(form: HTMLFormElement) {
+    const wantsCustomRange = Array.from(form.querySelectorAll("select")).some((s) => s.value === "custom");
+    if (!wantsCustomRange) return true;
+    const dates = Array.from(form.querySelectorAll<HTMLInputElement>('input[type="date"], input[data-date-input]'));
+    return dates.length > 0 && dates.every((d) => d.value);
+  }
+
   function schedule(target: EventTarget) {
     const form = formRef.current;
     if (!form) return;
 
-    const wantsCustomRange = Array.from(form.querySelectorAll("select")).some((s) => s.value === "custom");
-    if (wantsCustomRange) {
-      const dates = Array.from(form.querySelectorAll<HTMLInputElement>('input[type="date"]'));
-      // Switching to "Custom" only reveals the date inputs; wait until they're all filled.
-      if (dates.length === 0 || dates.some((d) => !d.value)) return;
-    }
-
     const typing = target instanceof HTMLInputElement && (target.type === "text" || target.type === "search");
     if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => apply(form), typing ? 350 : 0);
+    timer.current = setTimeout(() => {
+      if (readyToApply(form)) apply(form);
+    }, typing ? 350 : 0);
   }
+
+  const scheduleRef = useRef(schedule);
+  useEffect(() => {
+    scheduleRef.current = schedule;
+  });
+  useEffect(() => {
+    const form = formRef.current;
+    if (!form) return;
+    const onFilterChange = (e: Event) => scheduleRef.current(e.target ?? form);
+    form.addEventListener("filterchange", onFilterChange);
+    return () => form.removeEventListener("filterchange", onFilterChange);
+  }, [epoch]);
 
   return (
     <form

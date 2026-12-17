@@ -2,8 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import ExcelJS from "exceljs";
 import { getCurrentUser } from "@/lib/auth";
 import { canViewHoursReport } from "@/lib/permissions";
-import { getReportScope, getTimeLogReport, type TimeLogParams, type TimeLogPeriod } from "@/lib/reports";
-import { formatDuration } from "@/lib/format";
+import { getReportScope, getTimeLogReport, type TimeLogParams } from "@/lib/reports";
+import { parseTimeLogPeriod, timeLogPeriodLabel } from "@/lib/report-periods";
+import { formatDate, formatDuration } from "@/lib/format";
+import { getLocalDateString } from "@/lib/timezone";
 
 // Timesheet/Hours Report — Excel (.xlsx) export (final build). Streams the SAME report the screen
 // shows for the SAME user, so scope is enforced by construction: getTimeLogReport already returns
@@ -12,13 +14,6 @@ import { formatDuration } from "@/lib/format";
 // way to export data the requester couldn't already see on screen.
 
 export const runtime = "nodejs";
-
-const PERIOD_LABEL: Record<TimeLogPeriod, string> = {
-  day: "Today",
-  week: "This Week",
-  month: "This Month",
-  custom: "Custom Range",
-};
 
 function str(v: string | null): string {
   return v ?? "";
@@ -30,10 +25,7 @@ export async function GET(req: NextRequest) {
   if (!canViewHoursReport(user)) return NextResponse.json({ error: "Forbidden." }, { status: 403 });
 
   const sp = req.nextUrl.searchParams;
-  const periodRaw = str(sp.get("period"));
-  const period: TimeLogPeriod = (["day", "week", "month", "custom"] as const).includes(periodRaw as TimeLogPeriod)
-    ? (periodRaw as TimeLogPeriod)
-    : "month";
+  const period = parseTimeLogPeriod(sp.get("period"));
 
   const params: TimeLogParams = {
     clientId: str(sp.get("clientId")),
@@ -63,8 +55,8 @@ export async function GET(req: NextRequest) {
 
   // Title / context block above the table (rows 1-3), then a blank row, then the header row.
   ws.spliceRows(1, 0, [`Time Logs — ${scopeLabel}`], [
-    `Period: ${PERIOD_LABEL[period]} · ${report.fromLabel} – ${report.toLabel}`,
-  ], [`Generated: ${report.toLabel}`], []);
+    `Period: ${timeLogPeriodLabel(period)} · ${report.fromLabel} – ${report.toLabel}`,
+  ], [`Generated: ${formatDate(getLocalDateString(user.location, new Date()))}`], []);
   ws.getRow(1).font = { bold: true, size: 14 };
   ws.getRow(2).font = { color: { argb: "FF666666" } };
   ws.getRow(3).font = { color: { argb: "FF666666" } };

@@ -94,13 +94,14 @@ export const ROLE_AUTHORITY: Record<RoleValue, string[]> = {
     "Attaches and removes Task Groups, assigns Account Managers and Dependency Trackers, and manages milestones, the project team and sprints on those projects.",
     "Can move tasks between projects within their authority.",
     "Oversees the Content Calendar where their cluster covers the Social Media team, and can raise urgent calendar tasks there.",
-    "When limited to the Social Media team, also gets the Urgent list (sidebar and dashboard) to follow those requests. No other role has it.",
+    "When limited to the Social Media team, also gets the Urgent list (sidebar and dashboard) to follow those requests. No other role has the list; the Team Leads a request concerns see it on their dashboard.",
   ],
   LEAD: [
     "Runs their own Task Group(s): assigns work, and reviews and approves the team's tasks in My Reviews.",
     "Manages milestones, the project team and sprints on projects where they lead a group.",
     "Sees only projects they lead a group on, have tasks in, or are on the team of — not the whole cluster.",
     "A Social Media Lead also owns that project's Monthly Brief and Content Calendar.",
+    "Sees the Social Media Cluster Head's urgent requests on their dashboard: a Content or Design Lead those sent to their team, a Social Media Lead those raised from their project's Content Calendar.",
   ],
   ACCOUNT_CLIENT_SERVICES: [
     "Oversees every project in their cluster, plus any project they are Account Manager of.",

@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { formatDate } from "@/lib/format";
 import type { CurrentUser } from "@/lib/auth";
 import { getReportScope, type ReportScope } from "@/lib/reports";
-import { canSearch } from "@/lib/permissions";
+import { canSearch, ownTeamProjectWhere } from "@/lib/permissions";
 import type { Prisma, TaskStatus } from "@/generated/prisma/client";
 
 // Search & Filters (PRD 8.10): free-text across project and task names, plus filters by
@@ -110,9 +110,16 @@ export async function getSearchFilterOptions(user: CurrentUser): Promise<SearchF
 
   // Sprint options (PRD 8.14) — scoped to the viewer's projects; labelled with their project
   // to disambiguate a cross-project list. The filter only surfaces where Sprint Workflow is on.
+  // A Lead or Contributor in a pod is offered sprints only on projects where their own team works, plus any sprint
+  // holding a task of theirs (ownTeamProjectWhere) — the same rule as the Sprints page.
+  const teamProjects = ownTeamProjectWhere(user);
+  const mine: Prisma.TaskWhereInput = { OR: [{ assignedToId: user.id }, { createdById: user.id }] };
   const [sprintRows, sprintEnabledGroupCount] = await Promise.all([
     prisma.sprint.findMany({
-      where: { project: projectWhere },
+      where: {
+        project: projectWhere,
+        ...(teamProjects ? { OR: [{ project: teamProjects }, { tasks: { some: mine } }] } : {}),
+      },
       select: { id: true, name: true, project: { select: { name: true } } },
       orderBy: [{ project: { name: "asc" } }, { startDate: "asc" }],
     }),

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const toIso = (y: number, m: number, d: number) => `${y}-${pad(m + 1)}-${pad(d)}`;
@@ -69,6 +69,8 @@ function Chevron({ dir }: { dir: "left" | "right" }) {
  * works unchanged.
  *
  * Use it like a controlled or uncontrolled input: `defaultValue` (ISO) alone, or `value` + `onValueChange` (ISO).
+ * A date chosen from the popup (no native change event) sends a bubbling "filterchange" event, so an AutoFilterForm
+ * around it applies the new date straight away, as it does for a typed one.
  */
 export function DateInput({
   id,
@@ -190,11 +192,16 @@ export function DateInput({
 
   const inRange = (d: string) => !(min && d < min) && !(max && d > max);
 
+  /** Set the value from the popup (a day, Today or Clear), then let an enclosing filter form know. */
   function pick(d: string) {
-    setDraft(null);
-    commit(d);
+    flushSync(() => {
+      setDraft(null);
+      commit(d);
+    });
     close();
+    wrapRef.current?.dispatchEvent(new Event("filterchange", { bubbles: true }));
   }
+
 
   function shiftMonth(delta: number) {
     setView((v) => {
@@ -263,7 +270,7 @@ export function DateInput({
           <path d="M3 8.5h14M7 2.8v3M13 2.8v3" />
         </svg>
       </button>
-      {name && <input type="hidden" name={name} value={iso} />}
+      {name && <input type="hidden" name={name} value={iso} data-date-input="" />}
 
       {open &&
         pos &&
@@ -355,11 +362,7 @@ export function DateInput({
             <div className="mt-2 flex items-center justify-between border-t border-gs-gray/10 pt-2 text-sm">
               <button
                 type="button"
-                onClick={() => {
-                  setDraft(null);
-                  commit("");
-                  close();
-                }}
+                onClick={() => pick("")}
                 disabled={!iso}
                 className="rounded-md px-2 py-1 font-medium text-gs-gray transition-colors hover:bg-gs-light hover:text-gs-black disabled:opacity-40"
               >

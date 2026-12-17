@@ -12,7 +12,7 @@ import { statusLabel } from "@/lib/bug";
 import { getBugDashboardData, type BugDashboardData } from "@/lib/bug-dashboard";
 import { BugDashboardSection } from "@/components/bug-dashboard";
 import { DashboardHero, EmptyState, HeroPill, ProjectLabel, SectionCard, StatCard } from "@/components/dashboard-ui";
-import { getUrgentTasks, type UrgentTask } from "@/lib/urgent-tasks";
+import { getUrgentRequestsForLead, getUrgentTasks, type UrgentTask } from "@/lib/urgent-tasks";
 import { UrgentTaskTable } from "@/components/urgent-task-table";
 
 
@@ -171,14 +171,18 @@ function SprintProgressSection({ data }: { data: SprintProgressData }) {
   );
 }
 
-/** Open urgent tasks in the viewer's scope — the same list (and count) as the sidebar's Urgent item and the
- * Urgent page. Only for the role that has the Urgent list (null = not shown; see canSeeUrgentTasks); for that role
- * it always renders, so its "all clear" state shows too. */
-function UrgentSection({ tasks }: { tasks: UrgentTask[] | null }) {
+/** Open urgent tasks in the viewer's scope. For the Social Media Cluster Head: the same list (and count) as the
+ * sidebar's Urgent item and the Urgent page (see canSeeUrgentTasks). For the respective Team Leads (forLead): the
+ * urgent requests she raised that concern their teams (see getUrgentRequestsForLead) — they have no Urgent page, so
+ * the title isn't a link. Null = not shown; otherwise it always renders, so its "all clear" state shows too. */
+function UrgentSection({ tasks, forLead = false }: { tasks: UrgentTask[] | null; forLead?: boolean }) {
   if (!tasks) return null;
   return (
-    <SectionCard id="urgent-tasks" title="Urgent Tasks" href="/urgent" count={tasks.length} className="mt-8">
-      <UrgentTaskTable tasks={tasks} emptyText="No urgent tasks right now." />
+    <SectionCard id="urgent-tasks" title="Urgent Tasks" href={forLead ? undefined : "/urgent"} count={tasks.length} className="mt-8">
+      <UrgentTaskTable
+        tasks={tasks}
+        emptyText={forLead ? "No urgent requests from the Social Media Cluster Head right now." : "No urgent tasks right now."}
+      />
     </SectionCard>
   );
 }
@@ -252,7 +256,7 @@ function LeadDashboard({
         </div>
       </section>
 
-      <UrgentSection tasks={urgentTasks} />
+      <UrgentSection tasks={urgentTasks} forLead />
 
       {sprintProgress.inScope && (
         <div className="mt-8">
@@ -363,7 +367,8 @@ export default async function DashboardPage() {
     if (isLead(user)) {
       const [leadData, urgentTasks, sprintProgress, bugData] = await Promise.all([
         getLeadDashboardData(user),
-        getUrgentTasks(user),
+        // The Social Media Cluster Head's urgent requests that concern this Lead's teams (Content, Design, Social Media).
+        getUrgentRequestsForLead(user),
         getSprintProgressData(user),
         getBugDashboardData(user),
       ]);
@@ -381,7 +386,8 @@ export default async function DashboardPage() {
 
   const [data, urgentTasks, sprintProgress, bugData] = await Promise.all([
     getDashboardData(user),
-    getUrgentTasks(user),
+    // A Lead who was also given the Dashboard lands here: they keep their urgent-requests card.
+    isLead(user) ? getUrgentRequestsForLead(user) : getUrgentTasks(user),
     getSprintProgressData(user),
     getBugDashboardData(user),
   ]);
@@ -454,7 +460,7 @@ export default async function DashboardPage() {
         </section>
       </div>
 
-      <UrgentSection tasks={urgentTasks} />
+      <UrgentSection tasks={urgentTasks} forLead={isLead(user)} />
 
       {sprintProgress.inScope && (
         <div className="mt-8">
