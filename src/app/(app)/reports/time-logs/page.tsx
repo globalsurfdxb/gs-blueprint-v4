@@ -2,13 +2,9 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { canViewHoursReport } from "@/lib/permissions";
-import {
-  getReportScope,
-  getTimeLogFilterOptions,
-  getTimeLogReport,
-  type TimeLogParams,
-  type TimeLogPeriod,
-} from "@/lib/reports";
+import { getReportScope, getTimeLogFilterOptions, getTimeLogReport, type TimeLogParams } from "@/lib/reports";
+import { parseTimeLogPeriod, timeLogPeriodLabel } from "@/lib/report-periods";
+import { getLocalDateString } from "@/lib/timezone";
 import { formatDuration } from "@/lib/format";
 import { TimeLogsFilters } from "./time-logs-filters";
 import { PageHeader } from "@/components/page-header";
@@ -28,18 +24,11 @@ export default async function TimeLogsReportPage({
   if (!canViewHoursReport(user)) redirect("/");
 
   const sp = await searchParams;
-  const periodRaw = str(sp.period);
-  const period: TimeLogPeriod = (["day", "week", "month", "custom"] as const).includes(
-    periodRaw as TimeLogPeriod,
-  )
-    ? (periodRaw as TimeLogPeriod)
-    : "month";
-
   const params: TimeLogParams = {
     clientId: str(sp.clientId),
     projectId: str(sp.projectId),
     assigneeId: str(sp.assigneeId),
-    period,
+    period: parseTimeLogPeriod(str(sp.period)),
     from: str(sp.from),
     to: str(sp.to),
   };
@@ -80,14 +69,20 @@ export default async function TimeLogsReportPage({
         }
       />
 
-      <TimeLogsFilters clients={options.clients} projects={options.projects} assignees={options.assignees} params={params} />
+      <TimeLogsFilters
+        clients={options.clients}
+        projects={options.projects}
+        assignees={options.assignees}
+        params={params}
+        today={getLocalDateString(user.location, new Date())}
+      />
 
       {(() => {
         const taskCount = report.groups.reduce((n, g) => n + g.tasks.length, 0);
         const people = report.groups.length;
         return (
           <KpiStrip>
-            <Kpi label="Total time logged" value={formatDuration(report.grandTotalSeconds)} hint={`${{ day: "Today", week: "This Week", month: "This Month", custom: "Custom Range" }[params.period]} · ${report.fromLabel} – ${report.toLabel}`} />
+            <Kpi label="Total time logged" value={formatDuration(report.grandTotalSeconds)} hint={`${timeLogPeriodLabel(params.period)} · ${report.fromLabel === report.toLabel ? report.fromLabel : `${report.fromLabel} – ${report.toLabel}`}`} />
             <Kpi label="People" value={people} />
             <Kpi label="Tasks worked on" value={taskCount} />
             <Kpi label="Average per person" value={people > 0 ? formatDuration(Math.round(report.grandTotalSeconds / people)) : "—"} />

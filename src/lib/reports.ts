@@ -4,7 +4,8 @@ import { formatDate } from "@/lib/format";
 import type { CurrentUser } from "@/lib/auth";
 import { isAdmin, isContributor, hasPermission, ledGroupsWhere } from "@/lib/permissions";
 import { PERMISSION } from "@/lib/access/catalog";
-import { daysOverdue } from "@/lib/timezone";
+import { addDays, daysOverdue, getLocalDateString, localDayStartUtc } from "@/lib/timezone";
+import { timeLogRange, type TimeLogPeriod } from "@/lib/report-periods";
 import { secondsSince } from "@/lib/format";
 import type { Prisma } from "@/generated/prisma/client";
 
@@ -119,9 +120,14 @@ export type OverdueRow = {
   assigneeName: string | null;
   dueDate: string;
   daysLate: number;
+  /** The pod (discipline) of the task's team; null for a task outside any team or in a team with no pod. */
+  podId: string | null;
+  podName: string | null;
 };
 
-export type OverdueCluster = { clusterName: string; tasks: OverdueRow[] };
+/** Overdue tasks grouped by the project's cluster. A cluster's tasks can come from other clusters' pods (e.g. a Design
+ * team on a Marketing & Strategy project), so the report's pod filter lists the pods found in each cluster's rows. */
+export type OverdueCluster = { clusterId: string; clusterName: string; tasks: OverdueRow[] };
 
 export async function getOverdueReport(user: CurrentUser): Promise<OverdueCluster[]> {
   const { taskWhere } = getReportScope(user);
@@ -131,12 +137,13 @@ export async function getOverdueReport(user: CurrentUser): Promise<OverdueCluste
     where: { ...taskWhere, parentTaskId: null, status: { notIn: ["COMPLETED", "ON_HOLD"] } },
     include: {
       assignedTo: { select: { name: true, location: true } },
-      project: { select: { id: true, name: true, client: { select: { name: true } }, cluster: { select: { name: true } } } },
+      project: { select: { id: true, name: true, client: { select: { name: true } }, cluster: { select: { id: true, name: true } } } },
+      group: { select: { pod: { select: { id: true, name: true } } } },
     },
     orderBy: { dueDate: "asc" },
   });
 
-  const byCluster = new Map<string, OverdueRow[]>();
+  const byCluster = new Map<string, { clusterName: string; rows: OverdueRow[] }>();
   for (const t of tasks) {
     const late = daysOverdue(t.dueDate, t.assignedTo?.location ?? FALLBACK_LOCATION, now);
     if (late === null || late <= 0) continue;
@@ -149,15 +156,17 @@ export async function getOverdueReport(user: CurrentUser): Promise<OverdueCluste
       assigneeName: t.assignedTo?.name ?? null,
       dueDate: formatDate(t.dueDate),
       daysLate: late,
+      podId: t.group?.pod?.id ?? null,
+      podName: t.group?.pod?.name ?? null,
     };
-    const key = t.project.cluster.name;
-    const arr = byCluster.get(key) ?? [];
-    arr.push(row);
-    byCluster.set(key, arr);
+    const entry = byCluster.get(t.project.cluster.id) ?? { clusterName: t.project.cluster.name, rows: [] };
+    entry.rows.push(row);
+    byCluster.set(t.project.cluster.id, entry);
   }
 
   return Array.from(byCluster.entries())
-    .map(([clusterName, rows]) => ({
+    .map(([clusterId, { clusterName, rows }]) => ({
+      clusterId,
       clusterName,
       tasks: rows.sort((a, b) => b.daysLate - a.daysLate),
     }))
@@ -218,14 +227,14 @@ export async function getTimeByClientReport(user: CurrentUser): Promise<ClientHo
 // period. Available to Leads for their own team (getReportScope), and to Admin/CH/ACS at
 // their usual scope. A running timer (endTime null) counts its elapsed time so far.
 
-export type TimeLogPeriod = "day" | "week" | "month" | "custom";
+export type { TimeLogPeriod } from "@/lib/report-periods";
 
 export type TimeLogParams = {
   clientId: string;
   projectId: string;
   assigneeId: string;
   period: TimeLogPeriod;
-  from: string; // yyyy-mm-dd (used when period = custom)
+  from: string; // yyyy-mm-dd (used when period = custom; one date alone means that day)
   to: string; // yyyy-mm-dd (used when period = custom)
 };
 
@@ -313,40 +322,24 @@ export async function getTimeLogFilterOptions(user: CurrentUser) {
   return { projects, clients: clientsOf(projects), assignees };
 }
 
-/** Resolve a period preset (or a custom from/to) to an inclusive UTC day range. */
-function resolveRange(params: TimeLogParams): { start: Date; endExclusive: Date; fromLabel: string; toLabel: string } {
-  const now = new Date();
-  const todayUtc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-
-  let start: Date;
-  let endInclusive: Date;
-
-  if (params.period === "custom" && params.from && params.to) {
-    start = new Date(`${params.from}T00:00:00Z`);
-    endInclusive = new Date(`${params.to}T00:00:00Z`);
-    if (endInclusive < start) endInclusive = start;
-  } else if (params.period === "day") {
-    start = todayUtc;
-    endInclusive = todayUtc;
-  } else if (params.period === "week") {
-    // Monday of the current week through today.
-    const dow = (todayUtc.getUTCDay() + 6) % 7; // Mon = 0
-    start = new Date(todayUtc);
-    start.setUTCDate(start.getUTCDate() - dow);
-    endInclusive = todayUtc;
-  } else {
-    // month (default): 1st of the current month through today.
-    start = new Date(Date.UTC(todayUtc.getUTCFullYear(), todayUtc.getUTCMonth(), 1));
-    endInclusive = todayUtc;
-  }
-
-  const endExclusive = new Date(endInclusive);
-  endExclusive.setUTCDate(endExclusive.getUTCDate() + 1);
-  return { start, endExclusive, fromLabel: formatDate(start), toLabel: formatDate(endInclusive) };
+/**
+ * Resolve a period (or a custom from/to) to a time window. Days are the viewer's own calendar days: "Yesterday" for
+ * someone in Dubai runs from midnight to midnight Dubai time, so work logged late in the evening or just after midnight
+ * lands on the day it happened there, not on the UTC day.
+ */
+function resolveRange(params: TimeLogParams, location: string): { start: Date; endExclusive: Date; fromLabel: string; toLabel: string } {
+  const today = getLocalDateString(location, new Date());
+  const { from, to } = timeLogRange(params.period, today, params.from, params.to);
+  return {
+    start: localDayStartUtc(from, location),
+    endExclusive: localDayStartUtc(addDays(to, 1), location),
+    fromLabel: formatDate(from),
+    toLabel: formatDate(to),
+  };
 }
 
 export async function getTimeLogReport(user: CurrentUser, params: TimeLogParams): Promise<TimeLogReport> {
-  const { start, endExclusive, fromLabel, toLabel } = resolveRange(params);
+  const { start, endExclusive, fromLabel, toLabel } = resolveRange(params, user.location);
 
   // Hours report scoping (PRD Timesheet/Hours): a Contributor sees only their OWN logged hours;
   // Lead / Cluster Head / Admin / cluster-scoped Account Manager use their existing report scope

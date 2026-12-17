@@ -1,18 +1,11 @@
 "use client";
 
-import { DateInput } from "@/components/date-input";
-import { useState } from "react";
 import Link from "next/link";
-import type { TimeLogParams, TimeLogPeriod } from "@/lib/reports";
+import type { TimeLogParams } from "@/lib/reports";
+import { DEFAULT_TIME_LOG_PERIOD } from "@/lib/report-periods";
 import { AutoFilterForm } from "@/components/auto-filter-form";
+import { DateRangeFilter } from "@/components/date-range-filter";
 import { Select } from "@/components/select";
-
-const PERIODS: { value: TimeLogPeriod; label: string }[] = [
-  { value: "day", label: "Today" },
-  { value: "week", label: "This Week" },
-  { value: "month", label: "This Month" },
-  { value: "custom", label: "Custom Range" },
-];
 
 type Option = { id: string; name: string };
 type ProjectOption = Option & { clientId: string; clientName: string };
@@ -24,18 +17,23 @@ export function TimeLogsFilters({
   projects,
   assignees,
   params,
+  today,
 }: {
   clients: Option[];
   projects: ProjectOption[];
   assignees: Option[];
   params: TimeLogParams;
+  /** Today in the viewer's own timezone (YYYY-MM-DD). */
+  today: string;
 }) {
-  const [period, setPeriod] = useState<TimeLogPeriod>(params.period);
-  // The From / To calendars are always there: picking a date switches the period to a custom range, and picking a
-  // preset period clears them again.
-  const [from, setFrom] = useState(params.from);
-  const [to, setTo] = useState(params.to);
-  const anyFilter = !!(params.clientId || params.projectId || params.assigneeId || params.period !== "month" || params.from || params.to);
+  const anyFilter = !!(
+    params.clientId ||
+    params.projectId ||
+    params.assigneeId ||
+    params.period !== DEFAULT_TIME_LOG_PERIOD ||
+    params.from ||
+    params.to
+  );
 
   return (
     <AutoFilterForm className="mt-6 overflow-hidden rounded-xl border border-gs-gray/10 bg-white shadow-sm">
@@ -48,7 +46,11 @@ export function TimeLogsFilters({
         )}
       </div>
 
-      <div className="grid grid-cols-1 gap-x-3 gap-y-3 border-t border-gs-gray/10 bg-gs-light/40 px-4 py-3.5 sm:grid-cols-2 lg:grid-cols-[repeat(auto-fit,minmax(10.5rem,1fr))]">
+      <div className="grid grid-cols-1 gap-x-3 gap-y-3 border-t border-gs-gray/10 bg-gs-light/40 px-4 py-3.5 sm:grid-cols-2 lg:grid-cols-[minmax(19rem,1.3fr)_repeat(3,minmax(0,1fr))]">
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <span className={labelClass}>Date</span>
+          <DateRangeFilter period={params.period} from={params.from} to={params.to} today={today} />
+        </div>
         <label className="flex min-w-0 flex-col gap-1.5">
           <span className={labelClass}>Client</span>
           <Select name="clientId" defaultValue={params.clientId} className="field field-sm w-full">
@@ -75,52 +77,6 @@ export function TimeLogsFilters({
               <option key={a.id} value={a.id}>{a.name}</option>
             ))}
           </Select>
-        </label>
-        <label className="flex min-w-0 flex-col gap-1.5">
-          <span className={labelClass}>Period</span>
-          <Select
-            name="period"
-            value={period}
-            onChange={(e) => {
-              const next = e.target.value as TimeLogPeriod;
-              setPeriod(next);
-              if (next !== "custom") {
-                setFrom("");
-                setTo("");
-              }
-            }}
-            className="field field-sm w-full"
-          >
-            {PERIODS.map((p) => (
-              <option key={p.value} value={p.value}>{p.label}</option>
-            ))}
-          </Select>
-        </label>
-        <label className="flex min-w-0 flex-col gap-1.5">
-          <span className={labelClass}>From date</span>
-          <DateInput
-            name="from"
-            value={from}
-            max={to || undefined}
-            onValueChange={(v) => {
-              setFrom(v);
-              setPeriod("custom");
-            }}
-            className="field field-sm w-full"
-          />
-        </label>
-        <label className="flex min-w-0 flex-col gap-1.5">
-          <span className={labelClass}>To date</span>
-          <DateInput
-            name="to"
-            value={to}
-            min={from || undefined}
-            onValueChange={(v) => {
-              setTo(v);
-              setPeriod("custom");
-            }}
-            className="field field-sm w-full"
-          />
         </label>
       </div>
     </AutoFilterForm>

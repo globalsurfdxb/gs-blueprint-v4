@@ -1,7 +1,14 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
 import type { CurrentUser } from "@/lib/auth";
-import { isAdmin, isClusterHeadOf, getClusterHeadPodRestriction, canManageSprints, isLeadOfGroup } from "@/lib/permissions";
+import {
+  isAdmin,
+  isClusterHeadOf,
+  getClusterHeadPodRestriction,
+  canManageSprints,
+  isLeadOfGroup,
+  ownTeamProjectWhere,
+} from "@/lib/permissions";
 import { isBottleneck } from "@/lib/dashboard";
 import { daysOverdue } from "@/lib/timezone";
 import { secondsSince } from "@/lib/format";
@@ -181,7 +188,7 @@ export async function getSprintProgressData(user: CurrentUser): Promise<SprintPr
  * Projects whose sprints this person should see in the "Sprints" menu: every Sprint-enabled
  * project in their oversight scope (Admin / Cluster Head / the Lead who owns the group), plus any
  * project where they hold a task in a Sprint-enabled discipline (a Contributor's own sprint work) or were added to
- * the project's team.
+ * the project's team — for a Lead or Contributor in a pod, only where their own team works (ownTeamWorksOn).
  * Empty = the Sprints menu item is hidden.
  */
 export async function getSprintProjectIds(user: CurrentUser): Promise<string[]> {
@@ -205,8 +212,8 @@ export async function getSprintProjectIds(user: CurrentUser): Promise<string[]> 
       select: { projectId: true },
       distinct: ["projectId"],
     }),
-    // Projects they were added to as part of the project team.
-    prisma.projectMember.findMany({ where: { userId: user.id }, select: { projectId: true } }),
+    // Projects they were added to as part of the project team (a pod member: only where their own team works).
+    prisma.projectMember.findMany({ where: { userId: user.id, project: ownTeamProjectWhere(user) }, select: { projectId: true } }),
   ]);
   const ids = new Set(groups.filter((g) => groupInScope(user, g)).map((g) => g.project.id));
   for (const t of ownTasks) ids.add(t.projectId);
@@ -288,9 +295,13 @@ export async function getSprintList(projectIds: string[], user: CurrentUser): Pr
       where: { projectId: { in: projectIds }, pod: { sprintWorkflowEnabled: true } },
       select: { id: true, leadUserId: true, clusterId: true, podId: true, project: { select: { id: true, clusterId: true } } },
     }),
-    prisma.projectMember.findMany({ where: { userId: user.id, projectId: { in: projectIds } }, select: { projectId: true } }),
+    prisma.projectMember.findMany({
+      where: { userId: user.id, projectId: { in: projectIds }, project: ownTeamProjectWhere(user) },
+      select: { projectId: true },
+    }),
   ]);
-  // Oversight, or added to the project's team: the whole project's sprints, with the project's real progress.
+  // Oversight, or added to the project's team (a pod member: only where their own team works): the whole project's
+  // sprints, with the project's real progress.
   const overseen = new Set([
     ...(user.restrictToOwnTasks ? [] : groups.filter((g) => groupInScope(user, g)).map((g) => g.project.id)),
     ...memberships.map((m) => m.projectId),

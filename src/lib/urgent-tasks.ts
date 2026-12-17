@@ -11,7 +11,10 @@ import {
   isAnyAccountClientServices,
   isAnyClusterHead,
   isLead,
+  isSocialMediaLead,
   ledGroupsWhere,
+  CONTENT_POD_NAME,
+  DESIGN_POD_NAME,
   SOCIAL_MEDIA_POD_NAME,
 } from "@/lib/permissions";
 import { getDashboardTaskScope, type DashTask } from "@/lib/dashboard";
@@ -24,7 +27,8 @@ import { getDashboardTaskScope, type DashTask } from "@/lib/dashboard";
  * Who gets the Urgent list (sidebar item, dashboard card, Urgent page): the Cluster Head whose role is limited to the
  * Social Media team (Ashna). She raises urgent requests from the Content Calendar, and this list is how she follows
  * them through. Nobody else gets it — not other Cluster Heads, Leads, Contributors or Admins; they still see a task's
- * Urgent priority wherever they work on it (My Tasks, My Reviews, boards, the Content Calendar).
+ * Urgent priority wherever they work on it (My Tasks, My Reviews, boards, the Content Calendar). The Team Leads her
+ * requests concern see those requests on their dashboard instead (getUrgentRequestsForLead below).
  */
 export async function canSeeUrgentTasks(user: CurrentUser): Promise<boolean> {
   const restrictedPodIds = user.roles.flatMap((r) => (r.role === "CLUSTER_HEAD" ? r.restrictedPodIds : []));
@@ -97,9 +101,50 @@ export type UrgentTask = DashTask & {
  * list (see canSeeUrgentTasks): nothing to show, not even an empty card. */
 export async function getUrgentTasks(user: CurrentUser): Promise<UrgentTask[] | null> {
   if (!(await canSeeUrgentTasks(user))) return null;
+  return loadUrgentTasks(user, urgentTaskWhere(user));
+}
+
+/** The teams in the Social Media Cluster Head's urgent-request flow: Social Media plans the post, and each request
+ * goes to the project's Content and/or Design team. */
+const URGENT_FLOW_PODS = [SOCIAL_MEDIA_POD_NAME, CONTENT_POD_NAME, DESIGN_POD_NAME];
+
+/**
+ * The respective Team Leads of the Social Media Cluster Head's urgent requests (raised from the Content Calendar, see
+ * createUrgentCalendarTask) see the open ones on their dashboard:
+ *  - the Lead (or co-Lead) of each team a request was sent to — Content or Design — whichever teammate it's with now;
+ *  - the project's Social Media Lead, who follows every request raised from their calendar.
+ * Only those requests (the isUrgent flag), not every Urgent-priority task. Null for anyone who doesn't lead a Social
+ * Media, Content or Design team: no card at all. A Lead an Admin restricted to their own tasks sees only theirs.
+ */
+export async function getUrgentRequestsForLead(user: CurrentUser): Promise<UrgentTask[] | null> {
+  if (!isLead(user)) return null;
+  const leadsFlowTeam = await prisma.taskGroup.count({
+    where: { ...ledGroupsWhere(user), pod: { name: { in: URGENT_FLOW_PODS } } },
+  });
+  if (leadsFlowTeam === 0) return null;
+
+  const reach: Prisma.TaskWhereInput[] = [{ assignedToId: user.id }];
+  if (!user.restrictToOwnTasks) {
+    reach.push({ group: ledGroupsWhere(user) });
+    // Only a Social Media Lead (by pod) can open the Content / Design tasks on their projects (canViewTask), so a co-Lead
+    // of a Social Media team from another pod follows only the requests sent to teams they lead.
+    if (isSocialMediaLead(user)) {
+      reach.push({ project: { taskGroups: { some: { ...ledGroupsWhere(user), pod: { name: SOCIAL_MEDIA_POD_NAME } } } } });
+    }
+  }
+  return loadUrgentTasks(user, {
+    isUrgent: true,
+    parentTaskId: null,
+    status: { not: "COMPLETED" },
+    OR: reach,
+    project: { archivedAt: null, status: { not: "COMPLETED" } },
+  });
+}
+
+async function loadUrgentTasks(user: CurrentUser, where: Prisma.TaskWhereInput): Promise<UrgentTask[]> {
   const now = new Date();
   const tasks = await prisma.task.findMany({
-    where: urgentTaskWhere(user),
+    where,
     include: {
       assignedTo: { select: { name: true, location: true } },
       project: { select: { name: true, client: { select: { name: true } } } },

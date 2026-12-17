@@ -10,6 +10,12 @@ export function getLocalDateString(location: string, atUtc: Date): string {
   return shifted.toISOString().slice(0, 10);
 }
 
+/** The UTC instant at which a calendar day (YYYY-MM-DD) starts at this fixed-offset location (midnight local time). */
+export function localDayStartUtc(dateString: string, location: string): Date {
+  const offsetMs = (LOCATION_OFFSET_HOURS[location] ?? 0) * 60 * 60 * 1000;
+  return new Date(new Date(`${dateString}T00:00:00Z`).getTime() - offsetMs);
+}
+
 export function addDays(dateString: string, days: number): string {
   const d = new Date(`${dateString}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);

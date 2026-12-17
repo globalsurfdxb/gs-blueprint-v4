@@ -31,6 +31,7 @@ import {
   isCalendarPipelinePod,
   canSelfCreateInGroup,
   isLeadOfGroup,
+  ownTeamWorksOn,
 } from "@/lib/permissions";
 import { isCompletionTrackedPod, computeGroupCompletion } from "@/lib/completion";
 import { CompletionSection } from "./completion-section";
@@ -415,6 +416,9 @@ export default async function ProjectDetailPage({
     where: { projectId_userId: { projectId: project.id, userId: user.id } },
     select: { id: true },
   }));
+  // ...but a Lead or Contributor in a pod sees the project's sprints that way only when their own team works on it
+  // (ownTeamWorksOn): a project team place on someone else's project doesn't open every team's sprints.
+  const teamSeesSprints = isTeamMember && ownTeamWorksOn(user, project.taskGroups);
   // Which of this project's teams have Task Templates, so an authorized creator sees "+ Add from templates" on that
   // group (and on its sprints' boards). One grouped query, never per group. Only someone who may create tasks for
   // others (canCreateTaskInGroup, the same gate addTasksFromCatalog enforces) gets the button: a Contributor's
@@ -478,7 +482,7 @@ export default async function ProjectDetailPage({
   const visibleTopLevelTasks = groupCards.flatMap((c) => c.shownTasks);
   const visibleSprintIds = new Set(
     sprints
-      .filter((sp) => seesAllSprintTasks || isTeamMember || visibleTopLevelTasks.some((t) => t.sprintId === sp.id))
+      .filter((sp) => seesAllSprintTasks || teamSeesSprints || visibleTopLevelTasks.some((t) => t.sprintId === sp.id))
       .map((sp) => sp.id),
   );
   const visibleSprintsByRelevance = sprintsByRelevance.filter((sp) => visibleSprintIds.has(sp.id));
@@ -687,7 +691,7 @@ export default async function ProjectDetailPage({
           project: { clusterId: project.clusterId },
         }) || canSelfCreateInGroup(user, g),
     ) ||
-    isTeamMember ||
+    teamSeesSprints ||
     visibleTopLevelTasks.some((t) => t.sprintId !== null);
   const showSprintsTab = hasSprintWorkflow && sprintViewer;
 
@@ -945,7 +949,7 @@ export default async function ProjectDetailPage({
             )}
             sprints={visibleSprintsByRelevance.map((sp) => {
               const timing = sprintTiming(sp);
-              const counts = seesAllSprintTasks || isTeamMember
+              const counts = seesAllSprintTasks || teamSeesSprints
                 ? sprintCountsFor(sprintCounts, sp.id)
                 : bugCountsOf(visibleTopLevelTasks.filter((t) => t.sprintId === sp.id));
               return {
@@ -956,7 +960,7 @@ export default async function ProjectDetailPage({
                 endLabel: formatDate(sp.endDate),
                 startInput: sp.startDate.toISOString().slice(0, 10),
                 endInput: sp.endDate.toISOString().slice(0, 10),
-                taskCount: seesAllSprintTasks || isTeamMember ? sp._count.tasks : counts.total,
+                taskCount: seesAllSprintTasks || teamSeesSprints ? sp._count.tasks : counts.total,
                 datesLocked: sp.status !== "PLANNED",
                 counts,
                 timingLabel: timing.label,

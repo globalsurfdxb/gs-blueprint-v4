@@ -41,7 +41,7 @@ async function notifyMentioned(user: CurrentUser, task: { id: string; name: stri
   );
 }
 
-/** The people who can be @mentioned on this task (everyone who can open it, except you), for the comment box. */
+/** The people who can be @mentioned on this task (everyone involved in the project, except you), for the comment box. */
 export async function getMentionCandidates(projectId: string, taskId: string) {
   return runAction(async () => {
     const user = await getCurrentUser();
@@ -61,7 +61,7 @@ export async function addComment(projectId: string, taskId: string, formData: Fo
   const parsed = commentSchema.safeParse({ text: formData.get("text") });
   if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? "Invalid input.");
 
-  // Every @mention is checked: only people who can open this task stay tagged.
+  // Every @mention is checked: only people who can be tagged on this task (comment-mentions.ts) stay tagged.
   const { text, mentionedIds: mentioned } = await resolveMentions(parsed.data.text, project, task, user.id);
 
   const comment = await prisma.comment.create({
