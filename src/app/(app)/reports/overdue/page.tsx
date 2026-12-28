@@ -9,6 +9,10 @@ import { Kpi, KpiStrip, ReportBreadcrumb } from "@/components/report-kpi";
 // Each cluster card can be narrowed to one pod (its own "pod.<clusterId>" URL parameter), so Marketing & Strategy can
 // be read pod by pod while the other clusters stay as they are. The tabs list the pods found in that cluster's overdue
 // tasks, with counts; "No team" collects tasks outside any team.
+//
+// "?team=<podId>" (the dashboard's Team Progress links) opens the report on one team: its tab is selected in every cluster
+// where it has overdue tasks, and the other clusters are hidden, so the total is that team's. Picking a tab, or "Show all
+// teams", goes back to the per-cluster filters.
 
 const NO_POD = "none";
 const podKey = (clusterId: string) => `pod.${clusterId}`;
@@ -42,13 +46,20 @@ export default async function OverdueReportPage({
   const { label } = getReportScope(user);
   const report = await getOverdueReport(user);
 
+  // The one team the report was opened on (ignored if it has nothing overdue in scope).
+  const teamTask =
+    typeof sp.team === "string" ? report.flatMap((c) => c.tasks).find((t) => podOf(t) === sp.team) : undefined;
+  const team = teamTask ? { value: podOf(teamTask), label: teamTask.podName ?? "No team" } : null;
+
   // The pod chosen for each cluster (ignored if that cluster has no overdue task in it), and the rows left to show.
-  const clusters = report.map((c) => {
-    const tabs = podTabs(c);
-    const raw = sp[podKey(c.clusterId)];
-    const pod = typeof raw === "string" && tabs.some((t) => t.value === raw) ? raw : null;
-    return { ...c, tabs, pod, shown: pod ? c.tasks.filter((t) => podOf(t) === pod) : c.tasks };
-  });
+  const clusters = report
+    .filter((c) => !team || c.tasks.some((t) => podOf(t) === team.value))
+    .map((c) => {
+      const tabs = podTabs(c);
+      const raw = team ? team.value : sp[podKey(c.clusterId)];
+      const pod = typeof raw === "string" && tabs.some((t) => t.value === raw) ? raw : null;
+      return { ...c, tabs, pod, shown: pod ? c.tasks.filter((t) => podOf(t) === pod) : c.tasks };
+    });
   // A tab's link: this cluster's pod set (or cleared), every other cluster's choice kept.
   const tabHref = (clusterId: string, pod: string | null) => {
     const q = new URLSearchParams();
@@ -95,6 +106,18 @@ export default async function OverdueReportPage({
       {clusters.length === 0 && (
         <p className="mt-6 flex items-center gap-2 rounded-xl border border-gs-gray/10 bg-white px-5 py-6 text-sm text-gs-gray shadow-sm">
           <span aria-hidden className="text-green-600">✓</span> Nothing overdue in scope.
+        </p>
+      )}
+
+      {team && (
+        <p className="mt-6 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-gs-gray">
+          <span>
+            {team.value === NO_POD ? "Showing only tasks with " : "Showing only "}
+            <span className="font-medium text-gs-black">{team.value === NO_POD ? "no team" : team.label}</span>
+          </span>
+          <Link href="/reports/overdue" className="font-medium text-gs-red hover:underline">
+            Show all teams
+          </Link>
         </p>
       )}
 

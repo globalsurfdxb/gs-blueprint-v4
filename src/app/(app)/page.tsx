@@ -14,6 +14,8 @@ import { BugDashboardSection } from "@/components/bug-dashboard";
 import { DashboardHero, EmptyState, HeroPill, ProjectLabel, SectionCard, StatCard } from "@/components/dashboard-ui";
 import { getUrgentRequestsForLead, getUrgentTasks, type UrgentTask } from "@/lib/urgent-tasks";
 import { UrgentTaskTable } from "@/components/urgent-task-table";
+import { getTeamProgress } from "@/lib/team-progress";
+import { TeamProgressSection } from "@/components/team-progress";
 
 
 
@@ -384,12 +386,13 @@ export default async function DashboardPage() {
     redirect(trackerCount > 0 ? "/dependencies" : hasPersonalTaskList(user) ? "/my-tasks" : "/projects");
   }
 
-  const [data, urgentTasks, sprintProgress, bugData] = await Promise.all([
+  const [data, urgentTasks, sprintProgress, bugData, teamProgress] = await Promise.all([
     getDashboardData(user),
     // A Lead who was also given the Dashboard lands here: they keep their urgent-requests card.
     isLead(user) ? getUrgentRequestsForLead(user) : getUrgentTasks(user),
     getSprintProgressData(user),
     getBugDashboardData(user),
+    getTeamProgress(user),
   ]);
 
   // Due Today / Running Timers only render when non-empty; the on-track card spans the full row
@@ -459,6 +462,8 @@ export default async function DashboardPage() {
           </div>
         </section>
       </div>
+
+      <TeamProgressSection data={teamProgress} />
 
       <UrgentSection tasks={urgentTasks} forLead={isLead(user)} />
 
