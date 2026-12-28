@@ -1,6 +1,5 @@
 import { SaveButton } from "@/components/save-button";
 import { ActionForm } from "@/components/action-form";
-import { LeadTimeWarning } from "./lead-time-warning";
 
 type Defaults = { name: string; contentLeadTimeDays: number; designLeadTimeDays: number };
 
@@ -44,7 +43,6 @@ export function EditContentTypeForm({
           className="field w-28"
         />
       </label>
-      <LeadTimeWarning initial={defaults.contentLeadTimeDays <= defaults.designLeadTimeDays} />
       <SaveButton className="btn btn-secondary">
         Save
       </SaveButton>
