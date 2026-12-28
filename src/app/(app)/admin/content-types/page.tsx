@@ -5,7 +5,6 @@ import { prisma } from "@/lib/prisma";
 import { createContentType, updateContentType, deleteContentType } from "@/lib/actions/content-types";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { EditContentTypeForm } from "./edit-content-type-form";
-import { LeadTimeWarning } from "./lead-time-warning";
 import { DeleteContentTypeButton } from "./delete-content-type-button";
 import { PageHeader } from "@/components/page-header";
 
@@ -21,7 +20,7 @@ export default async function ContentTypesPage() {
     <div className="page-md">
       <PageHeader
         title="Content Types"
-        description="Used by the Content Calendar to set due dates. Lead time is the number of working days before the Publish Date that a team's task is due. Content is normally due before Design."
+        description="Used by the Content Calendar to set due dates. Lead time is the number of working days before the Publish Date that a team's task is due."
       />
 
       <div className="mt-6 flex flex-col gap-2">
@@ -95,7 +94,6 @@ export default async function ContentTypesPage() {
               />
             </div>
           </div>
-          <LeadTimeWarning />
           <SubmitButton
             pendingLabel="Adding…"
             className="btn btn-primary mt-2 self-start"

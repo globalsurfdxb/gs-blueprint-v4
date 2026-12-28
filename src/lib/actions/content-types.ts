@@ -7,7 +7,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { canManageContentTypes } from "@/lib/permissions";
 import { runAction } from "@/lib/run-action";
 
-// Content's lead time may be the same as or shorter than Design's; the form only warns about it (LeadTimeWarning).
+// Any two lead times are allowed: Content's may be the same as or shorter than Design's.
 const contentTypeSchema = z.object({
   name: z.string().min(1, "Name is required."),
   contentLeadTimeDays: z.coerce.number().int().min(0, "Content Lead Time must be 0 or more days."),
