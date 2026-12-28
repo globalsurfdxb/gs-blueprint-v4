@@ -7,16 +7,12 @@ import { getCurrentUser } from "@/lib/auth";
 import { canManageContentTypes } from "@/lib/permissions";
 import { runAction } from "@/lib/run-action";
 
-const contentTypeSchema = z
-  .object({
-    name: z.string().min(1, "Name is required."),
-    contentLeadTimeDays: z.coerce.number().int().min(0, "Content Lead Time must be 0 or more days."),
-    designLeadTimeDays: z.coerce.number().int().min(0, "Design Lead Time must be 0 or more days."),
-  })
-  .refine((data) => data.contentLeadTimeDays > data.designLeadTimeDays, {
-    message: "Content Lead Time must be greater than Design Lead Time — Content is always due earlier.",
-    path: ["contentLeadTimeDays"],
-  });
+// Content's lead time may be the same as or shorter than Design's; the form only warns about it (LeadTimeWarning).
+const contentTypeSchema = z.object({
+  name: z.string().min(1, "Name is required."),
+  contentLeadTimeDays: z.coerce.number().int().min(0, "Content Lead Time must be 0 or more days."),
+  designLeadTimeDays: z.coerce.number().int().min(0, "Design Lead Time must be 0 or more days."),
+});
 
 async function requireContentTypeManager() {
   const user = await getCurrentUser();
