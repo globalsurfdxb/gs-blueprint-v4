@@ -12,18 +12,16 @@ import {
   CONTENT_POD_NAME,
   DESIGN_POD_NAME,
 } from "@/lib/permissions";
-import { subtractWorkingDays, formatDate } from "@/lib/format";
+import { formatDate } from "@/lib/format";
 import { notifyUsers } from "@/lib/notifications";
 import { withCoLeads } from "@/lib/co-leads";
 import { getLocalDateString } from "@/lib/timezone";
 import { runAction } from "@/lib/run-action";
 import {
   CALENDAR_WORKFLOWS,
-  WORKFLOW_LABEL,
-  requiredLeadDays,
+  calendarDueDate,
   startsContent,
   startsDesign,
-  workflowOf,
 } from "@/lib/calendar-workflow";
 
 const calendarEntrySchema = z.object({
@@ -41,6 +39,7 @@ const calendarEntrySchema = z.object({
  *  - Content + Design: a Content task and a Design task at once (each due Publish Date − its own lead time), linked as
  *    a pair so the entry stays one post.
  *  - Design only: a single Design task, due Publish Date − Design Lead Time.
+ * Any Publish Date from today onwards is allowed; when it is closer than the lead time, the task is due today instead.
  * The Social Media Lead plans the calendar and owns the Monthly Brief, but the tasks live in the project's Content /
  * Design Task Groups — unassigned, so each group's own Lead delegates via the existing Assign flow, the same as
  * receiving any other cross-team hand-off.
@@ -89,19 +88,13 @@ export async function createCalendarEntry(projectId: string, formData: FormData)
   if (!contentType) throw new Error("Content Type not found.");
 
   const publishDate = new Date(parsed.data.publishDate);
-  const contentDueDate = subtractWorkingDays(publishDate, contentType.contentLeadTimeDays);
-  const designDueDate = subtractWorkingDays(publishDate, contentType.designLeadTimeDays);
-
-  // The chosen Publish Date must leave enough runway for every team that starts now — if a team's Due Date would
-  // already be in the past, there's no real window left to produce the work. Checked in the Social Media Lead's own
-  // local day, same as every other date comparison in the app (see daysOverdue).
-  const leadDays = requiredLeadDays(workflow, contentType);
+  if (Number.isNaN(publishDate.getTime())) throw new Error("Enter a valid Publish Date.");
+  // Short notice is allowed, the past isn't. Checked in the user's own local day, same as every other date comparison
+  // in the app (see daysOverdue).
   const todayStr = getLocalDateString(user.location, new Date());
-  if (subtractWorkingDays(publishDate, leadDays).toISOString().slice(0, 10) < todayStr) {
-    throw new Error(
-      `That Publish Date doesn't leave enough lead time for "${contentType.name}" (${WORKFLOW_LABEL[workflow]} needs ${leadDays} working days before publish) — choose a later Publish Date or a faster Content Type.`,
-    );
-  }
+  if (publishDate.toISOString().slice(0, 10) < todayStr) throw new Error("The Publish Date can't be in the past.");
+  const contentDueDate = calendarDueDate(publishDate, contentType.contentLeadTimeDays, todayStr);
+  const designDueDate = calendarDueDate(publishDate, contentType.designLeadTimeDays, todayStr);
 
   const monthlyBrief = await prisma.monthlyBrief.findUnique({
     where: {
@@ -186,7 +179,7 @@ const urgentTaskSchema = z.object({
 
 /**
  * An urgent task raised from the Content Calendar by the overseeing Social Media Cluster Head (or Admin). Unlike a
- * regular entry it skips the Content Type lead-time rule and can go to several teams at once: one task per chosen
+ * regular entry it is due on its Publish Date (no Content Type lead time) and can go to several teams at once: one task per chosen
  * team (Content and/or Design), assigned straight to that team's Lead (never a contributor; the Lead routes it from
  * there). Every task is flagged urgent, so the Content Calendar tags it, and the project's Social Media Lead is told
  * so she can follow it.
@@ -292,7 +285,7 @@ const updateDateSchema = z.object({
 
 /**
  * Reschedule an existing calendar entry's Publish Date. Same authority (the project's Social
- * Media Lead, or Admin) and the same working-day lead-time rule as creating one — each task's
+ * Media Lead, or Admin) and the same date rule as creating one (today or later) — each task's
  * Due Date is recomputed from the new date with its own team's lead time (both halves of a
  * "Content + Design" post move together), and the entry is re-linked to the destination
  * month's Monthly Brief. Locked once any of its tasks is Completed (its date is then fixed).
@@ -328,18 +321,14 @@ export async function updateCalendarEntryDate(projectId: string, taskId: string,
   }
 
   const publishDate = new Date(parsed.data.publishDate);
-  // Each task is due its own team's lead time before publish (Design tasks use the Design lead time).
+  if (Number.isNaN(publishDate.getTime())) throw new Error("Enter a valid Publish Date.");
+  if (publishDate.toISOString().slice(0, 10) < todayStr) throw new Error("The Publish Date can't be in the past.");
+  // Each task is due its own team's lead time before publish (Design tasks use the Design lead time), today at the earliest.
   const updates = loaded.entryTasks.map((t) => {
     const isDesign = t.group?.pod?.name === DESIGN_POD_NAME;
     const leadDays = isDesign ? contentType.designLeadTimeDays : contentType.contentLeadTimeDays;
-    return { t, leadDays, dueDate: subtractWorkingDays(publishDate, leadDays) };
+    return { t, dueDate: calendarDueDate(publishDate, leadDays, todayStr) };
   });
-  const tightest = updates.reduce((a, b) => (b.leadDays > a.leadDays ? b : a));
-  if (tightest.dueDate.toISOString().slice(0, 10) < todayStr) {
-    throw new Error(
-      `That Publish Date doesn't leave enough lead time for "${contentType.name}" (${WORKFLOW_LABEL[workflowOf(task)]} needs ${tightest.leadDays} working days before publish) — choose a later Publish Date.`,
-    );
-  }
 
   // Re-link to the destination month's brief (or clear it if that month has none yet).
   const monthlyBrief = await prisma.monthlyBrief.findUnique({

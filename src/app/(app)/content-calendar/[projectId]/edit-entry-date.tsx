@@ -9,27 +9,27 @@ function pad(n: number) {
   return String(n).padStart(2, "0");
 }
 
-/** Earliest Publish Date that still leaves the Content Type's working-day lead time — mirrors
- * the server rule (subtractWorkingDays) so the picker guides before the server re-validates. */
-function minPublishDate(contentLeadTimeDays: number) {
+/** The browser's own calendar day plus N working days, as YYYY-MM-DD. 0 is today, the earliest Publish Date allowed;
+ * the entry's lead time gives the recommended earliest date (a closer one only shows a warning). */
+function workingDaysFromToday(days: number) {
   const now = new Date();
-  const todayUtc = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
-  const min = addWorkingDays(todayUtc, contentLeadTimeDays);
-  return `${min.getUTCFullYear()}-${pad(min.getUTCMonth() + 1)}-${pad(min.getUTCDate())}`;
+  const d = addWorkingDays(new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())), days);
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
 }
 
 export function EditEntryDate({
   publishDateIso,
-  contentLeadTimeDays,
+  leadDays,
   editable,
   action,
 }: {
   publishDateIso: string; // yyyy-mm-dd
-  contentLeadTimeDays: number;
+  leadDays: number;
   editable: boolean;
   action: (formData: FormData) => void;
 }) {
   const [editing, setEditing] = useState(false);
+  const [date, setDate] = useState(publishDateIso);
 
   if (!editable) return <span>{formatDate(publishDateIso)}</span>;
 
@@ -39,7 +39,10 @@ export function EditEntryDate({
         {formatDate(publishDateIso)}
         <button
           type="button"
-          onClick={() => setEditing(true)}
+          onClick={() => {
+            setDate(publishDateIso);
+            setEditing(true);
+          }}
           className="text-xs font-medium text-gs-red hover:underline"
         >
           Edit
@@ -53,8 +56,9 @@ export function EditEntryDate({
       <DateInput
         name="publishDate"
         required
-        defaultValue={publishDateIso}
-        min={minPublishDate(contentLeadTimeDays)}
+        value={date}
+        onValueChange={setDate}
+        min={workingDaysFromToday(0)}
         className="field field-sm"
       />
       <button
@@ -70,6 +74,11 @@ export function EditEntryDate({
       >
         Cancel
       </button>
+      {date !== "" && date !== publishDateIso && date < workingDaysFromToday(leadDays) && (
+        <span className="basis-full whitespace-normal text-xs font-medium text-gs-red">
+          {`Short notice: this post normally needs ${leadDays} working days. You can still save.`}
+        </span>
+      )}
     </ActionForm>
   );
 }

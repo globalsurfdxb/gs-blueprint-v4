@@ -13,10 +13,10 @@ import {
 } from "@/lib/permissions";
 import { notifyUsers } from "@/lib/notifications";
 import { withCoLeads } from "@/lib/co-leads";
-import { subtractWorkingDays } from "@/lib/format";
+import { getLocalDateString } from "@/lib/timezone";
 import type { Task, TaskGroup, Pod } from "@/generated/prisma/client";
 import { runAction } from "@/lib/run-action";
-import { workflowOf } from "@/lib/calendar-workflow";
+import { calendarDueDate, workflowOf } from "@/lib/calendar-workflow";
 
 const handoffSchema = z.object({
   destinationGroupId: z.string().min(1, "Select a destination Task Group."),
@@ -40,13 +40,13 @@ async function createHandoffTask({
   destinationGroup,
   description,
   manualDueDate,
-  actingUserId,
+  actingUser,
 }: {
   sourceTask: Task;
   destinationGroup: TaskGroup & { pod: Pod | null };
   description?: string;
   manualDueDate?: string | null;
-  actingUserId: string;
+  actingUser: { id: string; location: string };
 }) {
   const isCalendarTask = sourceTask.publishDate !== null && sourceTask.contentTypeId !== null;
   const autoCalculateDesignDueDate = isCalendarTask && destinationGroup.pod?.name === DESIGN_POD_NAME;
@@ -55,7 +55,8 @@ async function createHandoffTask({
   if (autoCalculateDesignDueDate) {
     const contentType = await prisma.contentType.findUnique({ where: { id: sourceTask.contentTypeId! } });
     if (!contentType) throw new Error("This task's Content Type no longer exists.");
-    dueDate = subtractWorkingDays(sourceTask.publishDate!, contentType.designLeadTimeDays);
+    const today = getLocalDateString(actingUser.location, new Date());
+    dueDate = calendarDueDate(sourceTask.publishDate!, contentType.designLeadTimeDays, today);
   } else {
     if (!manualDueDate) throw new Error("Due date is required.");
     dueDate = new Date(manualDueDate);
@@ -79,7 +80,7 @@ async function createHandoffTask({
       // A calendar entry's Design stage keeps the entry's workflow (Content → Design).
       calendarWorkflow: sourceTask.calendarWorkflow,
       predecessorTaskId: sourceTask.id,
-      createdById: actingUserId,
+      createdById: actingUser.id,
       // Unassigned — the receiving Lead assigns it to a member of their own group.
       assignedToId: null,
     },
@@ -141,7 +142,7 @@ export async function sendTaskToNextGroup(taskId: string, formData: FormData) {
     destinationGroup,
     description: parsed.data.description,
     manualDueDate: parsed.data.dueDate,
-    actingUserId: user.id,
+    actingUser: user,
   });
 
   await notifyUsers(await withCoLeads([destinationGroup], user.id), {
@@ -208,7 +209,7 @@ export async function rejectAndReturnTask(taskId: string, _formData: FormData) {
     sourceTask: task,
     destinationGroup,
     manualDueDate: task.dueDate.toISOString(),
-    actingUserId: user.id,
+    actingUser: user,
   });
 
   await notifyUsers((await withCoLeads([destinationGroup], user.id)).filter((id) => id !== user.id), {
@@ -270,7 +271,7 @@ export async function approveCalendarHandoffToDesign(taskId: string, _formData: 
     throw new Error("No Design Task Group is attached to this project yet — attach one before approving.");
   }
 
-  const newTask = await createHandoffTask({ sourceTask: task, destinationGroup: designGroup, actingUserId: user.id });
+  const newTask = await createHandoffTask({ sourceTask: task, destinationGroup: designGroup, actingUser: user });
 
   await notifyUsers(
     (await withCoLeads([designGroup], user.id)).filter((id) => id !== user.id),
