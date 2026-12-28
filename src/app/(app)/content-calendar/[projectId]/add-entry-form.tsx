@@ -19,8 +19,7 @@ function todayString() {
 }
 
 // Lead times are counted in working days (Mon–Fri) — weekends aren't production days — so the
-// earliest selectable Publish Date steps forward skipping Sat/Sun. Client-side hint only; the
-// server re-validates the same way (subtractWorkingDays in the content-calendar action).
+// recommended earliest Publish Date steps forward skipping Sat/Sun. A closer date is allowed, with a warning.
 function addWorkingDaysToDateString(dateString: string, days: number) {
   const d = new Date(`${dateString}T00:00:00`);
   let remaining = Math.max(0, days);
@@ -57,15 +56,11 @@ export function AddEntryForm({
   }
 
   const selectedContentType = contentTypes.find((ct) => ct.id === contentTypeId) ?? null;
-  // The earliest Publish Date leaves enough working days for every team that starts now (see requiredLeadDays).
+  // The recommended Publish Date leaves enough working days for every team that starts now (see requiredLeadDays).
   const leadDaysFor = (ct: ContentType, w: CalendarWorkflowKey | "") => (w ? requiredLeadDays(w, ct) : ct.contentLeadTimeDays);
   const leadDays = selectedContentType ? leadDaysFor(selectedContentType, workflow) : 0;
-  const minPublishDate = selectedContentType ? addWorkingDaysToDateString(todayString(), leadDays) : undefined;
-  // Clear a chosen date that a new Content Type / workflow no longer allows.
-  const dropDateIfTooSoon = (ct: ContentType | null, w: CalendarWorkflowKey | "") => {
-    if (!ct || !publishDate) return;
-    if (publishDate < addWorkingDaysToDateString(todayString(), leadDaysFor(ct, w))) setPublishDate("");
-  };
+  const recommendedDate = selectedContentType ? addWorkingDaysToDateString(todayString(), leadDays) : "";
+  const shortNotice = publishDate !== "" && publishDate < recommendedDate;
 
   return (
     <ActionForm action={action} successMessage="Calendar entry added." className="flex flex-col gap-4">
@@ -90,10 +85,7 @@ export function AddEntryForm({
                 required
                 disabled={!w.available}
                 checked={workflow === w.value}
-                onChange={() => {
-                  setWorkflow(w.value);
-                  dropDateIfTooSoon(selectedContentType, w.value);
-                }}
+                onChange={() => setWorkflow(w.value)}
                 className="mt-0.5 h-4 w-4 accent-gs-red"
               />
               <span className="min-w-0">
@@ -111,7 +103,7 @@ export function AddEntryForm({
             id="publishDate"
             name="publishDate"
             required
-            min={minPublishDate}
+            min={todayString()}
             value={publishDate}
             onValueChange={(v) => setPublishDate(v)}
             className="field"
@@ -124,10 +116,7 @@ export function AddEntryForm({
             name="contentTypeId"
             required
             value={contentTypeId}
-            onChange={(e) => {
-              setContentTypeId(e.target.value);
-              dropDateIfTooSoon(contentTypes.find((ct) => ct.id === e.target.value) ?? null, workflow);
-            }}
+            onChange={(e) => setContentTypeId(e.target.value)}
             className="field"
           >
             <option value="" disabled>Select a Content Type</option>
@@ -138,10 +127,10 @@ export function AddEntryForm({
         </div>
       </div>
       {selectedContentType && (
-        <p className="text-xs text-gs-gray">
-          &quot;{selectedContentType.name}&quot;{workflow ? ` (${WORKFLOW_LABEL[workflow]})` : ""} needs at least {leadDays}{" "}
-          working days before Publish Date — earliest selectable is{" "}
-          <span className="font-medium text-gs-black">{formatDate(minPublishDate!)}</span>.
+        <p className={`text-xs ${shortNotice ? "text-gs-red" : "text-gs-gray"}`}>
+          {shortNotice && <span className="font-semibold">{"Short notice: "}</span>}
+          {`${selectedContentType.name} normally needs ${leadDays} working ${leadDays === 1 ? "day" : "days"} (${formatDate(recommendedDate)} or later).`}
+          {shortNotice && " You can still add this post, but the team's tasks may be due today."}
         </p>
       )}
       <div className="flex flex-col gap-1.5">

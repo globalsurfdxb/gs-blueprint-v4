@@ -168,7 +168,7 @@ export default async function ContentCalendarPage({
       Number(a.group?.pod?.name === DESIGN_POD_NAME) - Number(b.group?.pod?.name === DESIGN_POD_NAME),
   );
   const workflowLabelOf = (t: (typeof entries)[number]) => (t.isUrgent ? "Urgent" : WORKFLOW_LABEL[workflowOf(t)]);
-  // A pair is rescheduled together, so its earliest Publish Date honours the longer of the two lead times.
+  // A pair is rescheduled together, so its short-notice warning uses the longer of the two lead times.
   const leadDaysOf = (t: (typeof entries)[number]) =>
     t.contentType ? requiredLeadDays(workflowOf(t), t.contentType) : 0;
 
@@ -398,7 +398,7 @@ export default async function ContentCalendarPage({
                           <>
                             <EditEntryDate
                               publishDateIso={t.publishDate!.toISOString().slice(0, 10)}
-                              contentLeadTimeDays={leadDaysOf(t)}
+                              leadDays={leadDaysOf(t)}
                               editable={canManage && postOpen && !t.isUrgent}
                               action={updateCalendarEntryDate.bind(null, projectId, t.id)}
                             />

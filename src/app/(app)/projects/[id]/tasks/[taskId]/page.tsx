@@ -54,8 +54,8 @@ import {
 import { startTimer, stopTimer, editTimeLog } from "@/lib/actions/time-tracking";
 import { addComment, editComment, deleteComment, getMentionCandidates } from "@/lib/actions/comments";
 import { addAttachment, editAttachment, deleteAttachment } from "@/lib/actions/attachments";
-import { formatDuration, secondsSince, subtractWorkingDays, MONTH_NAMES, formatDate } from "@/lib/format";
-import { WORKFLOW_LABEL, workflowOf } from "@/lib/calendar-workflow";
+import { formatDuration, secondsSince, MONTH_NAMES, formatDate } from "@/lib/format";
+import { WORKFLOW_LABEL, calendarDueDate, workflowOf } from "@/lib/calendar-workflow";
 import { AddSubtaskForm } from "./add-subtask-form";
 import { TaskStatusActions } from "./task-status-actions";
 import { TaskTimer } from "./task-timer";
@@ -73,7 +73,7 @@ import { MoveTaskForm } from "./move-task-form";
 import { statusLabel, revisionCountLabel, SEVERITY_LABELS, ENVIRONMENT_LABELS } from "@/lib/bug";
 import { BugImagesSection } from "./bug-images-section";
 import { uploadBugImage, removeBugImage } from "@/lib/actions/bug-images";
-import { formatLocalDate, formatLocalTime } from "@/lib/timezone";
+import { formatLocalDate, formatLocalTime, getLocalDateString } from "@/lib/timezone";
 import { CopyTaskLink } from "@/components/copy-task-link";
 import { PageHeader } from "@/components/page-header";
 import { Select } from "@/components/select";
@@ -281,7 +281,13 @@ export default async function TaskDetailPage({
     .map((g) => ({ id: g.id, name: g.name, isDesign: g.pod?.name === DESIGN_POD_NAME }));
   const autoDesignDueDate =
     task.publishDate && task.contentType
-      ? subtractWorkingDays(task.publishDate, task.contentType.designLeadTimeDays).toISOString().slice(0, 10)
+      ? calendarDueDate(
+          task.publishDate,
+          task.contentType.designLeadTimeDays,
+          getLocalDateString(user.location, new Date()),
+        )
+          .toISOString()
+          .slice(0, 10)
       : null;
 
   // Assignee pool + reassign/bug-handoff rules — shared with the Dev/QA quick-edit drawer

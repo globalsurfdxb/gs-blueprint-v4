@@ -8,6 +8,8 @@
 //  - DESIGN_ONLY: no Content work — a single Design task, approved by the Social Media Lead at the end.
 // Urgent calendar tasks (Task.isUrgent) are separate and carry no workflow.
 
+import { subtractWorkingDays } from "@/lib/format";
+
 export const CALENDAR_WORKFLOWS = ["CONTENT_THEN_DESIGN", "CONTENT_AND_DESIGN", "DESIGN_ONLY"] as const;
 export type CalendarWorkflowKey = (typeof CALENDAR_WORKFLOWS)[number];
 
@@ -43,8 +45,8 @@ export function startsDesign(workflow: CalendarWorkflowKey) {
 }
 
 /**
- * Working days a Publish Date must leave for this workflow: the longest lead time among the teams that start work when
- * the entry is added (each team's task is due that many working days before publish).
+ * Working days a Publish Date would normally leave for this workflow: the longest lead time among the teams that start
+ * work when the entry is added. Guidance only: a closer Publish Date is allowed, with a short-notice warning on the form.
  */
 export function requiredLeadDays(
   workflow: CalendarWorkflowKey,
@@ -54,4 +56,13 @@ export function requiredLeadDays(
   if (startsContent(workflow)) days.push(contentType.contentLeadTimeDays);
   if (startsDesign(workflow)) days.push(contentType.designLeadTimeDays);
   return Math.max(0, ...days);
+}
+
+/**
+ * A calendar task's Due Date: its team's lead time (working days) before the Publish Date, but never earlier than today,
+ * so a short-notice post doesn't start out overdue. `today` is the acting user's local day (YYYY-MM-DD).
+ */
+export function calendarDueDate(publishDate: Date, leadDays: number, today: string): Date {
+  const due = subtractWorkingDays(publishDate, leadDays);
+  return due.toISOString().slice(0, 10) < today ? new Date(`${today}T00:00:00Z`) : due;
 }
