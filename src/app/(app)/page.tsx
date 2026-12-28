@@ -402,6 +402,8 @@ export default async function DashboardPage() {
   const overdueN = data.overdueTasks.length;
   const dueTodayN = data.dueTodayTasks.length;
   const urgentN = urgentTasks?.length ?? 0;
+  // Team Progress already breaks overdue tasks down by team, so whoever sees it gets the report instead of a second list.
+  const overdueHref = teamProgress ? "/reports/overdue" : "#overdue-tasks";
   const allClear = urgentN === 0 && overdueN === 0 && dueTodayN === 0;
 
   return (
@@ -422,7 +424,7 @@ export default async function DashboardPage() {
                 </HeroPill>
               )}
               {overdueN > 0 && (
-                <HeroPill tone="danger" href="#overdue-tasks">
+                <HeroPill tone="danger" href={overdueHref}>
                   {overdueN} overdue {overdueN === 1 ? "task" : "tasks"}
                 </HeroPill>
               )}
@@ -443,7 +445,7 @@ export default async function DashboardPage() {
         <section className="2xl:col-span-5">
           <h2 className="flex items-center gap-3 text-xs font-semibold uppercase tracking-wider text-gs-gray after:h-px after:flex-1 after:bg-gs-gray/15">Needs attention</h2>
           <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
-            <StatCard icon="alert" attention label="Overdue Tasks" value={data.overdueTasks.length} tone={data.overdueTasks.length > 0 ? "danger" : "default"} href="#overdue-tasks" />
+            <StatCard icon="alert" attention label="Overdue Tasks" value={data.overdueTasks.length} tone={data.overdueTasks.length > 0 ? "danger" : "default"} href={overdueHref} />
             <StatCard icon="revision" attention label="With Revisions" value={data.revisionTasks.length} tone={data.revisionTasks.length > 0 ? "warn" : "default"} href="#revision-tasks" />
             <StatCard icon="clock" attention label="Hours at Risk" value={data.hoursRisk.length} tone={data.hoursRisk.length > 0 ? "warn" : "default"} href="#hours-risk" />
             <StatCard icon="hourglass" attention label="Bottlenecked" value={data.bottlenecks.length} tone={data.bottlenecks.length > 0 ? "warn" : "default"} href="#bottlenecks" />
@@ -594,9 +596,11 @@ export default async function DashboardPage() {
           </SectionCard>
         )}
 
-        <SectionCard id="overdue-tasks" title="Overdue Tasks" href="/reports/overdue" count={data.overdueTasks.length} className="xl:col-span-2">
-          <TaskRows tasks={data.overdueTasks} emptyText="Nothing overdue in scope." />
-        </SectionCard>
+        {!teamProgress && (
+          <SectionCard id="overdue-tasks" title="Overdue Tasks" href="/reports/overdue" count={data.overdueTasks.length} className="xl:col-span-2">
+            <TaskRows tasks={data.overdueTasks} emptyText="Nothing overdue in scope." />
+          </SectionCard>
+        )}
 
         {/* Revision-count highlighting: 1 = amber (normal), 2+ = red (flagged) per PRD 8.8. */}
         <SectionCard id="revision-tasks" title="Tasks With Revisions" count={data.revisionTasks.length} className="xl:col-span-2">
