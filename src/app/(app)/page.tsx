@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { getDashboardData, type DashTask } from "@/lib/dashboard";
+import { getDashboardData, type DashboardData, type DashTask } from "@/lib/dashboard";
 import { getLeadDashboardData, type LeadDashboardData } from "@/lib/lead-dashboard";
 import { getSprintProgressData, type SprintProgressData } from "@/lib/sprint-dashboard";
 import { canViewDashboard, hasPersonalTaskList, isLead } from "@/lib/permissions";
@@ -11,183 +11,158 @@ import { PageHeader } from "@/components/page-header";
 import { statusLabel } from "@/lib/bug";
 import { getBugDashboardData, type BugDashboardData } from "@/lib/bug-dashboard";
 import { BugDashboardSection } from "@/components/bug-dashboard";
-import { DashboardHero, EmptyState, HeroPill, ProjectLabel, SectionCard, StatCard } from "@/components/dashboard-ui";
+import {
+  AllClearStrip,
+  AttentionTile,
+  Avatar,
+  Chip,
+  lateBadge,
+  revisionBadge,
+  Ring,
+  TaskList,
+  WorkloadBars,
+} from "@/components/dashboard-panels";
+import { DashboardHero, EmptyState, HeroPill, SectionCard } from "@/components/dashboard-ui";
+import { TaskStatusChip } from "@/components/task-chips";
 import { getUrgentRequestsForLead, getUrgentTasks, type UrgentTask } from "@/lib/urgent-tasks";
 import { UrgentTaskTable } from "@/components/urgent-task-table";
 import { getTeamProgress } from "@/lib/team-progress";
 import { TeamProgressSection } from "@/components/team-progress";
 
 
+// Two columns on wide screens; a card left alone on the last row takes the full width.
+const PANELS = "mt-6 grid gap-6 xl:grid-cols-2 xl:[&>*:last-child:nth-child(odd)]:col-span-2";
 
-function TaskRows({ tasks, emptyText }: { tasks: DashTask[]; emptyText: string }) {
-  if (tasks.length === 0) return <EmptyState text={emptyText} />;
-  return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[520px] text-sm">
-        <thead className="border-b border-gs-gray/10 bg-gs-light/60 text-left text-[11px] font-semibold uppercase tracking-wider text-gs-gray">
-          <tr>
-            <th className="whitespace-nowrap px-4 py-2">Task</th>
-            <th className="whitespace-nowrap px-4 py-2">Project</th>
-            <th className="whitespace-nowrap px-4 py-2">Assignee</th>
-            <th className="whitespace-nowrap px-4 py-2">Due Date</th>
-          </tr>
-        </thead>
-        <tbody>
-          {tasks.map((t) => (
-            <tr key={t.id} className="border-t border-gs-gray/10">
-              <td className="px-4 py-2.5">
-                <Link href={`/projects/${t.projectId}/tasks/${t.id}`} className="font-medium hover:underline">
-                  {t.name}
-                </Link>
-              </td>
-              <td className="whitespace-nowrap px-4 py-2.5">
-                <ProjectLabel name={t.projectName} client={t.clientName} />
-              </td>
-              <td className="whitespace-nowrap px-4 py-2.5">
-                {t.assigneeName ? (
-                  <span className="text-gs-gray">{t.assigneeName}</span>
-                ) : (
-                  <span className="font-medium text-gs-red">Not Assigned</span>
-                )}
-              </td>
-              <td className="whitespace-nowrap px-4 py-2.5 text-gs-gray">
-                {t.dueDate}
-                {t.daysLate !== null && t.daysLate > 0 && (
-                  <span className="ml-1 text-gs-red">({t.daysLate} day{t.daysLate === 1 ? "" : "s"})</span>
-                )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
+const statusBadge = (t: DashTask) => <TaskStatusChip status={t.status} label={statusLabel(t.status, t.taskType)} />;
 
-/** Two-tone share bar: on-track (green) vs not-on-track (red). Empty rows render a quiet track. */
-function ShareBar({ good, bad }: { good: number; bad: number }) {
-  const total = good + bad;
+/** On track vs. not: a ring of all active projects, then cluster by cluster (Admin) or pod by pod (Cluster Head). */
+function ProjectHealth({ data }: { data: DashboardData }) {
+  const total = data.projectsOnTrack + data.projectsNotOnTrack;
+  const rows = data.onTrack.filter((r) => r.onTrack + r.notOnTrack > 0);
+  const quiet = data.onTrack.filter((r) => r.onTrack + r.notOnTrack === 0);
   return (
-    <span className="flex h-2 w-full min-w-12 overflow-hidden rounded-full bg-gs-gray/15" aria-hidden>
-      {total > 0 && (
-        <>
-          <span className="h-full bg-green-500" style={{ width: `${(good / total) * 100}%` }} />
-          <span className="h-full bg-gs-red" style={{ width: `${(bad / total) * 100}%` }} />
-        </>
+    <SectionCard id="on-track" title="Project health">
+      {total === 0 ? (
+        <EmptyState text="No active projects in scope." />
+      ) : (
+        <div className="flex flex-wrap items-center gap-x-8 gap-y-5 p-5">
+          <Ring
+            size={136}
+            parts={[
+              { key: "on", value: data.projectsOnTrack, color: "text-green-500" },
+              { key: "off", value: data.projectsNotOnTrack, color: "text-gs-red" },
+            ]}
+          >
+            <span className="font-heading text-2xl font-bold tracking-tight">{`${Math.round((data.projectsOnTrack / total) * 100)}%`}</span>
+            <span className="text-xs text-gs-gray">on track</span>
+          </Ring>
+          <div className="min-w-0 flex-1 basis-56">
+            <ul className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-gs-gray">
+              <li className="inline-flex items-center gap-1.5">
+                <span aria-hidden className="h-2 w-2 rounded-full bg-green-500" />
+                <span className="font-semibold text-gs-black">{data.projectsOnTrack}</span>
+                On track
+              </li>
+              <li className="inline-flex items-center gap-1.5">
+                <span aria-hidden className="h-2 w-2 rounded-full bg-gs-red" />
+                <span className="font-semibold text-gs-black">{data.projectsNotOnTrack}</span>
+                Not on track
+              </li>
+            </ul>
+            <ul className="mt-4 flex flex-col gap-4">
+              {rows.map((r) => (
+                <li key={r.label}>
+                  <div className="flex items-baseline justify-between gap-3 text-sm">
+                    <span className="truncate font-medium">{r.label}</span>
+                    <span className="shrink-0 text-xs text-gs-gray">{`${r.onTrack} of ${r.onTrack + r.notOnTrack} on track`}</span>
+                  </div>
+                  <div aria-hidden className="mt-1.5 flex h-2 gap-0.5 overflow-hidden rounded-full">
+                    {r.onTrack > 0 && <span className="bg-green-500" style={{ flex: r.onTrack }} />}
+                    {r.notOnTrack > 0 && <span className="bg-gs-red" style={{ flex: r.notOnTrack }} />}
+                  </div>
+                </li>
+              ))}
+            </ul>
+            {quiet.length > 0 && <p className="mt-4 text-xs text-gs-gray">{`No active projects: ${quiet.map((r) => r.label).join(", ")}`}</p>}
+            {/* Pod rows overlap, so they can add up to more than the ring. */}
+            {data.onTrackGrouping === "pod" && rows.reduce((n, r) => n + r.onTrack + r.notOnTrack, 0) > total && (
+              <p className="mt-3 text-xs text-gs-gray">A project shared by several teams counts under each of them.</p>
+            )}
+          </div>
+        </div>
       )}
-    </span>
+    </SectionCard>
   );
 }
 
-
-
-
-/**
- * Sprint Progress (PRD 8.14) — completion %, per-person workload (open tasks + hours logged),
- * and the reused 8.8 overdue/bottleneck flags, scoped to Sprint-enabled Task Groups. Rendered
- * only when the viewer has Sprint-enabled work in scope, so non-Dev dashboards are unchanged.
- */
-function SprintProgressSection({ data }: { data: SprintProgressData }) {
-  if (!data.inScope) return null;
+/** Active and planned sprints (PRD 8.14): completion, and the shared 8.8 overdue and stuck flags. */
+function SprintPanel({ sprints }: { sprints: SprintProgressData["sprints"] }) {
   return (
-    <div className="flex flex-col gap-8">
-      <SectionCard title="Sprint Progress" href="/sprints">
-        {data.sprints.length === 0 ? (
-          <p className="px-4 py-4 text-sm text-gs-gray">No active or planned sprints in scope.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px] text-sm">
-              <thead className="border-b border-gs-gray/10 bg-gs-light/60 text-left text-[11px] font-semibold uppercase tracking-wider text-gs-gray">
-                <tr>
-                  <th className="whitespace-nowrap px-4 py-2">Sprint</th>
-                  <th className="whitespace-nowrap px-4 py-2">Project</th>
-                  <th className="whitespace-nowrap px-4 py-2">Status</th>
-                  <th className="whitespace-nowrap px-4 py-2">Completion</th>
-                  <th className="whitespace-nowrap px-4 py-2">Overdue</th>
-                  <th className="whitespace-nowrap px-4 py-2">Stuck</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.sprints.map((s) => (
-                  <tr key={s.id} className="border-t border-gs-gray/10">
-                    <td className="px-4 py-2.5">
-                      <Link href={`/projects/${s.projectId}?tab=sprints&sprint=${s.id}`} className="font-medium hover:underline">{s.name}</Link>
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-2.5">
-                      <ProjectLabel name={s.projectName} client={s.clientName} />
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-2.5">
-                      <span className={s.status === "ACTIVE" ? "font-medium text-green-600" : "text-gs-gray"}>
-                        {s.status === "ACTIVE" ? "Active" : "Planned"}
-                      </span>
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-2.5">
-                      <span className="inline-flex items-center gap-2">
-                        <span className="inline-block h-1.5 w-16 overflow-hidden rounded-full bg-gs-gray/15" aria-hidden>
-                          <span className="block h-full rounded-full bg-gs-black" style={{ width: `${s.completionPct}%` }} />
-                        </span>
-                        <span className="text-gs-gray">{s.completionPct}% ({s.completedTasks}/{s.totalTasks})</span>
-                      </span>
-                    </td>
-                    <td className="px-4 py-2.5">
-                      <span className={s.overdue > 0 ? "font-medium text-gs-red" : "text-gs-gray"}>{s.overdue}</span>
-                    </td>
-                    <td className="px-4 py-2.5">
-                      <span className={s.stuck > 0 ? "font-medium text-amber-600" : "text-gs-gray"}>{s.stuck}</span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </SectionCard>
+    <SectionCard title="Sprint Progress" href="/sprints">
+      <ul className="divide-y divide-gs-gray/10">
+        {sprints.map((s) => (
+          <li key={s.id} className="px-5 py-4 transition-colors hover:bg-gs-light/50">
+            <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+              <div className="min-w-0 flex-1 basis-48">
+                <Link href={`/projects/${s.projectId}?tab=sprints&sprint=${s.id}`} className="block truncate text-sm font-medium hover:underline">
+                  {s.name}
+                </Link>
+                <p className="truncate text-xs text-gs-gray">{`${s.projectName} · ${s.clientName}`}</p>
+              </div>
+              <div className="flex shrink-0 flex-wrap justify-end gap-1.5">
+                {s.overdue > 0 && <Chip tone="danger">{`${s.overdue} overdue`}</Chip>}
+                {s.stuck > 0 && <Chip tone="warn">{`${s.stuck} stuck`}</Chip>}
+                <Chip tone={s.status === "ACTIVE" ? "ok" : "neutral"}>{s.status === "ACTIVE" ? "Active" : "Planned"}</Chip>
+              </div>
+            </div>
+            <div className="mt-3 flex items-center gap-3">
+              <div aria-hidden className="h-2 flex-1 overflow-hidden rounded-full bg-gs-gray/15">
+                <div className="h-full rounded-full bg-green-500" style={{ width: `${s.completionPct}%` }} />
+              </div>
+              <span className="whitespace-nowrap text-xs text-gs-gray">
+                <span className="mr-1.5 text-sm font-semibold text-gs-black">{`${s.completionPct}%`}</span>
+                {`${s.completedTasks} of ${s.totalTasks} done`}
+              </span>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </SectionCard>
+  );
+}
 
-      <SectionCard title="Sprint Workload — Active Sprints">
-        {data.workload.length === 0 ? (
-          <p className="px-4 py-4 text-sm text-gs-gray">No one has active-sprint work in scope.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[420px] text-sm">
-              <thead className="border-b border-gs-gray/10 bg-gs-light/60 text-left text-[11px] font-semibold uppercase tracking-wider text-gs-gray">
-                <tr>
-                  <th className="whitespace-nowrap px-4 py-2">Member</th>
-                  <th className="whitespace-nowrap px-4 py-2">Open Tasks</th>
-                  <th className="whitespace-nowrap px-4 py-2">Hours Logged</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.workload.map((m) => (
-                  <tr key={m.userId} className="border-t border-gs-gray/10">
-                    <td className="whitespace-nowrap px-4 py-2.5 font-medium">{m.name}</td>
-                    <td className="px-4 py-2.5 text-gs-gray">{m.openTasks}</td>
-                    <td className="px-4 py-2.5 text-gs-gray">{formatDuration(m.loggedSeconds)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </SectionCard>
-    </div>
+function SprintWorkload({ workload }: { workload: SprintProgressData["workload"] }) {
+  return (
+    <SectionCard title="Active sprint workload">
+      <WorkloadBars
+        emptyText="No one has active-sprint work in scope."
+        people={workload.map((m) => {
+          const logged = m.loggedSeconds > 0 ? `${formatDuration(m.loggedSeconds)} logged` : "No time logged";
+          return { id: m.userId, name: m.name, open: m.openTasks, note: logged, idleNote: logged };
+        })}
+      />
+    </SectionCard>
   );
 }
 
 /** Open urgent tasks in the viewer's scope. For the Social Media Cluster Head: the same list (and count) as the
  * sidebar's Urgent item and the Urgent page (see canSeeUrgentTasks). For the respective Team Leads (forLead): the
  * urgent requests she raised that concern their teams (see getUrgentRequestsForLead) — they have no Urgent page, so
- * the title isn't a link. Null = not shown; otherwise it always renders, so its "all clear" state shows too. */
+ * the title isn't a link. Null = not theirs to see. With none open, the all-clear line says so instead. */
 function UrgentSection({ tasks, forLead = false }: { tasks: UrgentTask[] | null; forLead?: boolean }) {
-  if (!tasks) return null;
+  if (!tasks || tasks.length === 0) return null;
   return (
-    <SectionCard id="urgent-tasks" title="Urgent Tasks" href={forLead ? undefined : "/urgent"} count={tasks.length} className="mt-8">
-      <UrgentTaskTable
-        tasks={tasks}
-        emptyText={forLead ? "No urgent requests from the Social Media Cluster Head right now." : "No urgent tasks right now."}
-      />
+    <SectionCard id="urgent-tasks" title="Urgent Tasks" href={forLead ? undefined : "/urgent"} count={tasks.length} className="mt-6">
+      <UrgentTaskTable tasks={tasks} emptyText="" />
     </SectionCard>
   );
 }
+
+/** What the sections shared by both dashboards have nothing to show for, worded for the all-clear line. */
+const sharedClear = (urgentTasks: UrgentTask[] | null, sprints: SprintProgressData) => [
+  ...(urgentTasks?.length === 0 ? ["No urgent tasks"] : []),
+  ...(sprints.inScope && sprints.sprints.length === 0 ? ["No active or planned sprints"] : []),
+];
 
 function LeadDashboard({
   data,
@@ -246,115 +221,63 @@ function LeadDashboard({
         }
       />
 
-      {/* KPI row — the "what needs me" glance. Each tile opens the matching filtered list in My
-          Reviews rather than duplicating that list here. */}
-      <section className="mt-8">
-        <h2 className="flex items-center gap-3 text-xs font-semibold uppercase tracking-wider text-gs-gray after:h-px after:flex-1 after:bg-gs-gray/15">Needs attention</h2>
-        <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <StatCard icon="clock" attention label="Awaiting My Review" value={data.reviewCount} tone={data.reviewCount > 0 ? "warn" : "default"} href="/my-reviews" />
-          <StatCard icon="list" attention label="Unassigned" value={data.unassignedCount} tone={data.unassignedCount > 0 ? "danger" : "default"} href="/my-reviews?view=unassigned" />
-          <StatCard icon="alert" attention label="Overdue" value={overdueN} tone={overdueN > 0 ? "danger" : "default"} href="/my-reviews?view=overdue" />
-          <StatCard icon="revision" attention label="Revision-Flagged" value={data.flaggedCount} tone={data.flaggedCount > 0 ? "danger" : "default"} href="/my-reviews?view=flagged" />
-        </div>
+      {/* The "what needs me" glance. Each tile opens the matching filtered list in My Reviews. */}
+      <section aria-label="Needs attention" className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <AttentionTile icon="clock" label="Awaiting my review" value={data.reviewCount} tone="warn" href="/my-reviews" />
+        <AttentionTile icon="list" label="Unassigned" value={data.unassignedCount} tone="danger" href="/my-reviews?view=unassigned" />
+        <AttentionTile icon="alert" label="Overdue" value={overdueN} tone="danger" href="/my-reviews?view=overdue" />
+        <AttentionTile icon="revision" label="Revision-flagged" value={data.flaggedCount} tone="danger" href="/my-reviews?view=flagged" />
       </section>
 
       <UrgentSection tasks={urgentTasks} forLead />
 
-      {sprintProgress.inScope && (
-        <div className="mt-8">
-          <SprintProgressSection data={sprintProgress} />
-        </div>
-      )}
+      <div className={PANELS}>
+        <SectionCard title="Team Workload">
+          <WorkloadBars
+            emptyText="No team members found for your pod."
+            people={data.team.map((m) => ({
+              id: m.id,
+              name: m.name,
+              open: m.open,
+              note: (
+                <>
+                  {m.inProgress > 0 && `${m.inProgress} in progress`}
+                  {m.inProgress > 0 && m.overdue > 0 && " · "}
+                  {m.overdue > 0 && <span className="font-semibold text-gs-red">{`${m.overdue} overdue`}</span>}
+                </>
+              ),
+            }))}
+          />
+        </SectionCard>
+        {sprintProgress.sprints.length > 0 && <SprintPanel sprints={sprintProgress.sprints} />}
+        {sprintProgress.workload.length > 0 && <SprintWorkload workload={sprintProgress.workload} />}
+        {overdueN > 0 && (
+          <SectionCard title="Overdue Tasks" href="/my-reviews?view=overdue" count={overdueN}>
+            <TaskList tasks={data.overdueTasks} badge={lateBadge} />
+          </SectionCard>
+        )}
+        {data.revisionTasks.length > 0 && (
+          <SectionCard title="Tasks With Revisions" href="/my-reviews?view=flagged" count={data.revisionTasks.length}>
+            <TaskList tasks={data.revisionTasks} badge={revisionBadge} />
+          </SectionCard>
+        )}
+        {data.bottlenecks.length > 0 && (
+          <SectionCard title="Stuck for 3+ days" count={data.bottlenecks.length}>
+            <TaskList tasks={data.bottlenecks} badge={statusBadge} />
+          </SectionCard>
+        )}
+      </div>
 
       <BugDashboardSection data={bugData} />
 
-      <div className="mt-8 grid items-start gap-6 xl:grid-cols-2">
-        <SectionCard title="Team Workload" count={data.team.length} className="xl:col-span-2">
-          {data.team.length === 0 ? (
-            <EmptyState text="No team members found for your pod." />
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[420px] text-sm">
-                <thead className="border-b border-gs-gray/10 bg-gs-light/60 text-left text-[11px] font-semibold uppercase tracking-wider text-gs-gray">
-                  <tr>
-                    <th className="whitespace-nowrap px-4 py-2">Member</th>
-                    <th className="whitespace-nowrap px-4 py-2">Open</th>
-                    <th className="whitespace-nowrap px-4 py-2">In Progress</th>
-                    <th className="whitespace-nowrap px-4 py-2">Overdue</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.team.map((m) => (
-                    <tr key={m.id} className="border-t border-gs-gray/10">
-                      <td className="whitespace-nowrap px-4 py-2.5 font-medium">{m.name}</td>
-                      <td className="px-4 py-2.5 text-gs-gray">{m.open}</td>
-                      <td className="px-4 py-2.5 text-gs-gray">{m.inProgress}</td>
-                      <td className="px-4 py-2.5">
-                        <span className={m.overdue > 0 ? "font-medium text-gs-red" : "text-gs-gray"}>{m.overdue}</span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </SectionCard>
-
-        <SectionCard title="Overdue Tasks" href="/my-reviews?view=overdue" count={overdueN} className="xl:col-span-2">
-          <TaskRows tasks={data.overdueTasks} emptyText="Nothing overdue in your groups." />
-        </SectionCard>
-
-        {/* Revision-count highlighting: 1 = amber (normal), 2+ = red (flagged), same as the admin view. */}
-        <SectionCard title="Tasks With Revisions" href="/my-reviews?view=flagged" count={data.revisionTasks.length} className="xl:col-span-2">
-          {data.revisionTasks.length === 0 ? (
-            <EmptyState text="No tasks in revision." />
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[560px] text-sm">
-                <thead className="border-b border-gs-gray/10 bg-gs-light/60 text-left text-[11px] font-semibold uppercase tracking-wider text-gs-gray">
-                  <tr>
-                    <th className="whitespace-nowrap px-4 py-2">Task</th>
-                    <th className="whitespace-nowrap px-4 py-2">Project</th>
-                    <th className="whitespace-nowrap px-4 py-2">Assignee</th>
-                    <th className="whitespace-nowrap px-4 py-2">Status</th>
-                    <th className="whitespace-nowrap px-4 py-2">Revisions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.revisionTasks.map((t) => (
-                    <tr key={t.id} className="border-t border-gs-gray/10">
-                      <td className="px-4 py-2.5">
-                        <Link href={`/projects/${t.projectId}/tasks/${t.id}`} className="font-medium hover:underline">
-                          {t.name}
-                        </Link>
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-2.5">
-                <ProjectLabel name={t.projectName} client={t.clientName} />
-              </td>
-                      <td className="whitespace-nowrap px-4 py-2.5 text-gs-gray">{t.assigneeName ?? "Unassigned"}</td>
-                      <td className="whitespace-nowrap px-4 py-2.5 text-gs-gray">{statusLabel(t.status, t.taskType)}</td>
-                      <td className="px-4 py-2.5">
-                        <span
-                          className={`inline-flex min-w-6 justify-center rounded px-1.5 py-0.5 text-xs font-semibold ${
-                            t.revisionCount >= 2 ? "bg-gs-red/10 text-gs-red" : "bg-amber-100 text-amber-700"
-                          }`}
-                        >
-                          {t.revisionCount}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </SectionCard>
-
-        <SectionCard title="Bottlenecks — Stuck 3+ Days" count={data.bottlenecks.length} className="xl:col-span-2">
-          <TaskRows tasks={data.bottlenecks} emptyText="Nothing stuck in progress or review." />
-        </SectionCard>
-      </div>
-
+      <AllClearStrip
+        items={[
+          ...sharedClear(urgentTasks, sprintProgress),
+          ...(overdueN === 0 ? ["Nothing overdue"] : []),
+          ...(data.revisionTasks.length === 0 ? ["No tasks in revision"] : []),
+          ...(data.bottlenecks.length === 0 ? ["Nothing stuck in progress or review"] : []),
+        ]}
+      />
     </div>
   );
 }
@@ -395,10 +318,6 @@ export default async function DashboardPage() {
     getTeamProgress(user),
   ]);
 
-  // Due Today / Running Timers only render when non-empty; the on-track card spans the full row
-  // when it has no neighbour so the grid never leaves a hole.
-  const hasSideCards = data.dueTodayTasks.length > 0 || data.runningTimers.length > 0;
-
   const overdueN = data.overdueTasks.length;
   const dueTodayN = data.dueTodayTasks.length;
   const urgentN = urgentTasks?.length ?? 0;
@@ -413,6 +332,12 @@ export default async function DashboardPage() {
         name={user.name}
         scopeLabel={data.scopeLabel}
         action={{ href: "/projects", label: "View projects" }}
+        stats={[
+          { icon: "list", label: "Active tasks", value: data.activeCount },
+          { icon: "check", label: "Completed tasks", value: data.completedCount },
+          { icon: "calendar", label: "Due today", value: dueTodayN, href: dueTodayN > 0 ? "#due-today" : undefined },
+          { icon: "timer", label: "Running timers", value: data.runningTimers.length, href: data.runningTimers.length > 0 ? "#running-timers" : "/reports/time-logs" },
+        ]}
         pills={
           allClear ? (
             <HeroPill tone="ok">All clear — nothing urgent, overdue or due today</HeroPill>
@@ -438,260 +363,101 @@ export default async function DashboardPage() {
         }
       />
 
-      {/* Glanceable KPI groups — big Space Grotesk numbers, the "what needs attention" summary
-          a Cluster Head or Admin pulls up between meetings (PRD 8.8, 9.4). On wide screens the two
-          groups sit side by side (5 + 4 tiles) so the whole picture is one row. */}
-      <div className="mt-8 grid gap-x-8 gap-y-8 2xl:grid-cols-9">
-        <section className="2xl:col-span-5">
-          <h2 className="flex items-center gap-3 text-xs font-semibold uppercase tracking-wider text-gs-gray after:h-px after:flex-1 after:bg-gs-gray/15">Needs attention</h2>
-          <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
-            <StatCard icon="alert" attention label="Overdue Tasks" value={data.overdueTasks.length} tone={data.overdueTasks.length > 0 ? "danger" : "default"} href={overdueHref} />
-            <StatCard icon="revision" attention label="With Revisions" value={data.revisionTasks.length} tone={data.revisionTasks.length > 0 ? "warn" : "default"} href="#revision-tasks" />
-            <StatCard icon="clock" attention label="Hours at Risk" value={data.hoursRisk.length} tone={data.hoursRisk.length > 0 ? "warn" : "default"} href="#hours-risk" />
-            <StatCard icon="hourglass" attention label="Bottlenecked" value={data.bottlenecks.length} tone={data.bottlenecks.length > 0 ? "warn" : "default"} href="#bottlenecks" />
-            <StatCard icon="flag" attention label="Not On Track" value={data.projectsNotOnTrack} tone={data.projectsNotOnTrack > 0 ? "danger" : "default"} href="#on-track" />
-          </div>
-        </section>
-
-        {/* Activity summary widgets (PRD 8.8) — scoped identically to the KPIs beside them. */}
-        <section className="2xl:col-span-4">
-          <h2 className="flex items-center gap-3 text-xs font-semibold uppercase tracking-wider text-gs-gray after:h-px after:flex-1 after:bg-gs-gray/15">Activity</h2>
-          <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <StatCard icon="list" label="Active Tasks" value={data.activeCount} />
-            <StatCard icon="check" label="Completed Tasks" value={data.completedCount} />
-            <StatCard icon="calendar" label="Due Today" value={data.dueTodayTasks.length} tone={data.dueTodayTasks.length > 0 ? "warn" : "default"} href={data.dueTodayTasks.length > 0 ? "#due-today" : undefined} />
-            <StatCard icon="timer" label="Running Timers" value={data.runningTimers.length} tone={data.runningTimers.length > 0 ? "warn" : "default"} href={data.runningTimers.length > 0 ? "#running-timers" : "/reports/time-logs"} />
-          </div>
-        </section>
-      </div>
-
-      <TeamProgressSection data={teamProgress} />
+      {/* The "what needs attention" summary a Cluster Head or Admin pulls up between meetings (PRD 8.8, 9.4). */}
+      <section aria-label="Needs attention" className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+        <AttentionTile icon="alert" label="Overdue tasks" value={overdueN} tone="danger" href={overdueHref} />
+        <AttentionTile icon="flag" label="Projects not on track" value={data.projectsNotOnTrack} tone="danger" href="#on-track" />
+        <AttentionTile icon="revision" label="Tasks with revisions" value={data.revisionTasks.length} tone="warn" href="#revision-tasks" />
+        <AttentionTile icon="clock" label="Projects near max hours" value={data.hoursRisk.length} tone="warn" href="#hours-risk" />
+        <AttentionTile icon="hourglass" label="Stuck for 3+ days" value={data.bottlenecks.length} tone="warn" href="#bottlenecks" />
+      </section>
 
       <UrgentSection tasks={urgentTasks} forLead={isLead(user)} />
 
-      {sprintProgress.inScope && (
-        <div className="mt-8">
-          <SprintProgressSection data={sprintProgress} />
-        </div>
-      )}
+      <TeamProgressSection data={teamProgress} />
+
+      <div className={PANELS}>
+        <ProjectHealth data={data} />
+        {sprintProgress.sprints.length > 0 && <SprintPanel sprints={sprintProgress.sprints} />}
+        {sprintProgress.workload.length > 0 && <SprintWorkload workload={sprintProgress.workload} />}
+        {dueTodayN > 0 && (
+          <SectionCard id="due-today" title="Due Today" count={dueTodayN}>
+            <TaskList tasks={data.dueTodayTasks} badge={statusBadge} />
+          </SectionCard>
+        )}
+        {data.runningTimers.length > 0 && (
+          <SectionCard id="running-timers" title="Running Timers" href="/reports/time-logs">
+            <ul className="divide-y divide-gs-gray/10">
+              {data.runningTimers.map((r) => (
+                <li key={`${r.taskId}-${r.userName}`} className="flex items-center gap-3 px-5 py-3 transition-colors hover:bg-gs-light/50">
+                  <Avatar name={r.userName} />
+                  <div className="min-w-0 flex-1">
+                    <Link href={`/projects/${r.projectId}/tasks/${r.taskId}`} title={r.taskName} className="block truncate text-sm font-medium hover:underline">
+                      {r.taskName}
+                    </Link>
+                    <p className="truncate text-xs text-gs-gray">{r.userName}</p>
+                  </div>
+                  <Chip tone="ok">Running</Chip>
+                </li>
+              ))}
+            </ul>
+          </SectionCard>
+        )}
+        {!teamProgress && overdueN > 0 && (
+          <SectionCard id="overdue-tasks" title="Overdue Tasks" href="/reports/overdue" count={overdueN}>
+            <TaskList tasks={data.overdueTasks} badge={lateBadge} />
+          </SectionCard>
+        )}
+        {data.revisionTasks.length > 0 && (
+          <SectionCard id="revision-tasks" title="Tasks With Revisions" count={data.revisionTasks.length}>
+            <TaskList tasks={data.revisionTasks} badge={revisionBadge} />
+          </SectionCard>
+        )}
+        {data.hoursRisk.length > 0 && (
+          <SectionCard id="hours-risk" title="Projects near or over max hours" count={data.hoursRisk.length}>
+            <ul className="divide-y divide-gs-gray/10">
+              {data.hoursRisk.map((p) => (
+                <li key={p.projectId} className="px-5 py-3 transition-colors hover:bg-gs-light/50">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <Link href={`/projects/${p.projectId}`} title={p.name} className="block truncate text-sm font-medium hover:underline">
+                        {p.name}
+                      </Link>
+                      <p className="truncate text-xs text-gs-gray">{p.clientName}</p>
+                    </div>
+                    <div className="shrink-0 text-right">
+                      <Chip tone={p.pct > 1 ? "danger" : "warn"}>{`${Math.round(p.pct * 100)}% used`}</Chip>
+                      <p className="mt-1 text-xs text-gs-gray">
+                        {`${formatDuration(Math.round(p.loggedHours * 3600))} of ${p.maxHours}h${p.allocationType === "MONTHLY" ? "/mo" : ""}`}
+                      </p>
+                    </div>
+                  </div>
+                  <div aria-hidden className={`mt-2 h-2 overflow-hidden rounded-full ${p.pct > 1 ? "bg-gs-red/15" : "bg-amber-500/20"}`}>
+                    <div className={`h-full rounded-full ${p.pct > 1 ? "bg-gs-red" : "bg-amber-500"}`} style={{ width: `${Math.min(100, p.pct * 100)}%` }} />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </SectionCard>
+        )}
+        {data.bottlenecks.length > 0 && (
+          <SectionCard id="bottlenecks" title="Stuck for 3+ days" count={data.bottlenecks.length}>
+            <TaskList tasks={data.bottlenecks} badge={statusBadge} />
+          </SectionCard>
+        )}
+      </div>
 
       <BugDashboardSection data={bugData} />
 
-      <div className="mt-8 grid items-start gap-6 xl:grid-cols-2">
-        {/* On-track rollup — cluster-by-cluster for Admin, pod-by-pod for a Cluster Head. */}
-        <SectionCard
-          id="on-track"
-          title={`On Track vs. Not — by ${data.onTrackGrouping}`}
-          className={hasSideCards ? "" : "xl:col-span-2"}
-        >
-          {data.onTrack.length === 0 ? (
-            <EmptyState text="No active projects in scope." />
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[300px] text-sm">
-                <thead className="border-b border-gs-gray/10 bg-gs-light/60 text-left text-[11px] font-semibold uppercase tracking-wider text-gs-gray">
-                  <tr>
-                    <th className="whitespace-nowrap px-4 py-2 capitalize">{data.onTrackGrouping}</th>
-                    <th className="whitespace-nowrap px-4 py-2">On Track</th>
-                    <th className="whitespace-nowrap px-4 py-2">Not On Track</th>
-                    <th className="px-4 py-2"><span className="sr-only">Share on track</span></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.onTrack.map((r) => (
-                    <tr key={r.label} className="border-t border-gs-gray/10">
-                      <td className="px-4 py-2.5 font-medium">{r.label}</td>
-                      <td className="px-4 py-2.5 text-gs-gray">{r.onTrack}</td>
-                      <td className="px-4 py-2.5">
-                        <span className={r.notOnTrack > 0 ? "font-medium text-gs-red" : "text-gs-gray"}>{r.notOnTrack}</span>
-                      </td>
-                      <td className="px-4 py-2.5">
-                        <ShareBar good={r.onTrack} bad={r.notOnTrack} />
-                      </td>
-                    </tr>
-                  ))}
-                  {/* Distinct-project total only for the cluster view — pod rows overlap
-                      (a multi-pod project counts under each pod), so summing them would
-                      over-count. The KPI card above carries the honest distinct figure. */}
-                  {data.onTrackGrouping === "cluster" ? (
-                    <tr className="border-t border-gs-gray/15 bg-gs-light/50">
-                      <td className="px-4 py-2.5 text-xs font-semibold uppercase text-gs-gray">Total</td>
-                      <td className="px-4 py-2.5 font-medium">{data.projectsOnTrack}</td>
-                      <td className="px-4 py-2.5 font-medium text-gs-red">{data.projectsNotOnTrack}</td>
-                      <td className="px-4 py-2.5">
-                        <ShareBar good={data.projectsOnTrack} bad={data.projectsNotOnTrack} />
-                      </td>
-                    </tr>
-                  ) : (
-                    <tr className="border-t border-gs-gray/15 bg-gs-light/50">
-                      <td colSpan={4} className="px-4 py-2 text-xs text-gs-gray">
-                        {data.projectsNotOnTrack} of {data.projectsOnTrack + data.projectsNotOnTrack}{" "}
-                        {data.projectsOnTrack + data.projectsNotOnTrack === 1 ? "project" : "projects"} not on track. A
-                        project spanning two pods appears in both rows above.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </SectionCard>
-
-        {data.dueTodayTasks.length > 0 && (
-          <SectionCard id="due-today" title="Due Today" count={data.dueTodayTasks.length}>
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[320px] text-sm">
-                <thead className="border-b border-gs-gray/10 bg-gs-light/60 text-left text-[11px] font-semibold uppercase tracking-wider text-gs-gray">
-                  <tr>
-                    <th className="whitespace-nowrap px-4 py-2">Task</th>
-                    <th className="whitespace-nowrap px-4 py-2">Assignee</th>
-                    <th className="whitespace-nowrap px-4 py-2">Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.dueTodayTasks.map((t) => (
-                    <tr key={t.id} className="border-t border-gs-gray/10">
-                      <td className="px-4 py-2.5">
-                        <Link href={`/projects/${t.projectId}/tasks/${t.id}`} className="font-medium hover:underline">
-                          {t.name}
-                        </Link>
-                        <p className="text-xs text-gs-gray">
-                          {t.projectName} · {t.clientName}
-                        </p>
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-2.5 text-gs-gray">{t.assigneeName ?? "Unassigned"}</td>
-                      <td className="whitespace-nowrap px-4 py-2.5 text-gs-gray">{statusLabel(t.status, t.taskType)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </SectionCard>
-        )}
-
-        {data.runningTimers.length > 0 && (
-          <SectionCard id="running-timers" title="Running Timers" href="/reports/time-logs" count={data.runningTimers.length}>
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[320px] text-sm">
-                <thead className="border-b border-gs-gray/10 bg-gs-light/60 text-left text-[11px] font-semibold uppercase tracking-wider text-gs-gray">
-                  <tr>
-                    <th className="whitespace-nowrap px-4 py-2">Task</th>
-                    <th className="whitespace-nowrap px-4 py-2">Running for</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.runningTimers.map((r) => (
-                    <tr key={r.taskId} className="border-t border-gs-gray/10">
-                      <td className="px-4 py-2.5">
-                        <Link href={`/projects/${r.projectId}/tasks/${r.taskId}`} className="font-medium hover:underline">
-                          {r.taskName}
-                        </Link>
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-2.5 text-gs-gray">{r.userName}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </SectionCard>
-        )}
-
-        {!teamProgress && (
-          <SectionCard id="overdue-tasks" title="Overdue Tasks" href="/reports/overdue" count={data.overdueTasks.length} className="xl:col-span-2">
-            <TaskRows tasks={data.overdueTasks} emptyText="Nothing overdue in scope." />
-          </SectionCard>
-        )}
-
-        {/* Revision-count highlighting: 1 = amber (normal), 2+ = red (flagged) per PRD 8.8. */}
-        <SectionCard id="revision-tasks" title="Tasks With Revisions" count={data.revisionTasks.length} className="xl:col-span-2">
-          {data.revisionTasks.length === 0 ? (
-            <EmptyState text="No tasks in revision." />
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[560px] text-sm">
-                <thead className="border-b border-gs-gray/10 bg-gs-light/60 text-left text-[11px] font-semibold uppercase tracking-wider text-gs-gray">
-                  <tr>
-                    <th className="whitespace-nowrap px-4 py-2">Task</th>
-                    <th className="whitespace-nowrap px-4 py-2">Project</th>
-                    <th className="whitespace-nowrap px-4 py-2">Assignee</th>
-                    <th className="whitespace-nowrap px-4 py-2">Status</th>
-                    <th className="whitespace-nowrap px-4 py-2">Revisions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.revisionTasks.map((t) => (
-                    <tr key={t.id} className="border-t border-gs-gray/10">
-                      <td className="px-4 py-2.5">
-                        <Link href={`/projects/${t.projectId}/tasks/${t.id}`} className="font-medium hover:underline">
-                          {t.name}
-                        </Link>
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-2.5">
-                <ProjectLabel name={t.projectName} client={t.clientName} />
-              </td>
-                      <td className="whitespace-nowrap px-4 py-2.5 text-gs-gray">{t.assigneeName ?? "Unassigned"}</td>
-                      <td className="whitespace-nowrap px-4 py-2.5 text-gs-gray">{statusLabel(t.status, t.taskType)}</td>
-                      <td className="px-4 py-2.5">
-                        <span
-                          className={`inline-flex min-w-6 justify-center rounded px-1.5 py-0.5 text-xs font-semibold ${
-                            t.revisionCount >= 2 ? "bg-gs-red/10 text-gs-red" : "bg-amber-100 text-amber-700"
-                          }`}
-                        >
-                          {t.revisionCount}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </SectionCard>
-
-        <SectionCard id="hours-risk" title="Projects Approaching / Over Max Hours" count={data.hoursRisk.length} className="xl:col-span-2">
-          {data.hoursRisk.length === 0 ? (
-            <EmptyState text="No projects near their hours cap." />
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[520px] text-sm">
-                <thead className="border-b border-gs-gray/10 bg-gs-light/60 text-left text-[11px] font-semibold uppercase tracking-wider text-gs-gray">
-                  <tr>
-                    <th className="whitespace-nowrap px-4 py-2">Project</th>
-                    <th className="whitespace-nowrap px-4 py-2">Client</th>
-                    <th className="whitespace-nowrap px-4 py-2">Logged / Max</th>
-                    <th className="whitespace-nowrap px-4 py-2">Used</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.hoursRisk.map((p) => (
-                    <tr key={p.projectId} className="border-t border-gs-gray/10">
-                      <td className="px-4 py-2.5">
-                        <Link href={`/projects/${p.projectId}`} className="font-medium hover:underline">
-                          {p.name}
-                        </Link>
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-2.5 text-gs-gray">{p.clientName}</td>
-                      <td className="whitespace-nowrap px-4 py-2.5 text-gs-gray">
-                        {formatDuration(Math.round(p.loggedHours * 3600))} / {p.maxHours}h
-                        {p.allocationType === "MONTHLY" ? "/mo" : ""}
-                      </td>
-                      <td className="px-4 py-2.5">
-                        <span className={`font-medium ${p.pct > 1 ? "text-gs-red" : "text-amber-600"}`}>
-                          {Math.round(p.pct * 100)}%
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </SectionCard>
-
-        <SectionCard id="bottlenecks" title="Bottlenecks — Stuck 3+ Days" count={data.bottlenecks.length} className="xl:col-span-2">
-          <TaskRows tasks={data.bottlenecks} emptyText="Nothing stuck in progress or review." />
-        </SectionCard>
-      </div>
+      <AllClearStrip
+        items={[
+          ...sharedClear(urgentTasks, sprintProgress),
+          ...(!teamProgress && overdueN === 0 ? ["Nothing overdue"] : []),
+          ...(data.revisionTasks.length === 0 ? ["No tasks in revision"] : []),
+          ...(data.hoursRisk.length === 0 ? ["No projects near their max hours"] : []),
+          ...(data.bottlenecks.length === 0 ? ["Nothing stuck in progress or review"] : []),
+        ]}
+      />
     </div>
   );
 }
