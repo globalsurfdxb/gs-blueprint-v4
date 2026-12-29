@@ -129,6 +129,12 @@ enum CalendarWorkflow {
   DESIGN_ONLY
 }
 
+enum ArabicContentStatus {
+  NOT_REQUESTED
+  REQUESTED
+  RECEIVED
+}
+
 // ---------- Identity & org structure ----------
 
 model User {
@@ -826,6 +832,9 @@ model Task {
   // How this calendar entry's work runs (see CalendarWorkflow). Set on tasks created from a calendar entry; null on
   // other tasks, on urgent tasks, and on entries created before workflows existed (read as CONTENT_THEN_DESIGN).
   calendarWorkflow     CalendarWorkflow? @map("calendar_workflow")
+  // Calendar posts with Arabic content, which an outside team writes: where the request to them stands. Null = not
+  // Arabic. Every task of the post carries the same value (see setArabicContentStatus).
+  arabicContentStatus  ArabicContentStatus? @map("arabic_content_status")
   // CONTENT_AND_DESIGN only: the Design task points at its Content twin, so the two stay one calendar entry (a date or
   // topic change applies to both). Unique — one Design twin per Content task. Cleared if the Content task is deleted.
   pairedContentTaskId  String?   @unique @map("paired_content_task_id")

@@ -79,6 +79,7 @@ async function createHandoffTask({
       monthlyBriefId: sourceTask.monthlyBriefId,
       // A calendar entry's Design stage keeps the entry's workflow (Content → Design).
       calendarWorkflow: sourceTask.calendarWorkflow,
+      arabicContentStatus: sourceTask.arabicContentStatus,
       predecessorTaskId: sourceTask.id,
       createdById: actingUser.id,
       // Unassigned — the receiving Lead assigns it to a member of their own group.

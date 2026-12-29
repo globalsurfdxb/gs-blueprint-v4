@@ -152,6 +152,10 @@ export function AddEntryForm({
           className="field min-h-24 resize-y"
         />
       </div>
+      <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-gs-gray/15 px-3 py-2 text-sm transition-colors hover:bg-gs-light/60 has-checked:border-gs-red/50 has-checked:bg-gs-red/[0.04]">
+        <input type="checkbox" name="arabic" className="h-4 w-4 accent-gs-red" />
+        <span className="font-medium">Arabic content</span>
+      </label>
       <SubmitButton
         pendingLabel="Adding…"
         className="btn btn-primary min-w-40 self-start"

@@ -23,6 +23,7 @@ import { upsertMonthlyBrief } from "@/lib/actions/monthly-briefs";
 import { MONTH_NAMES } from "@/lib/format";
 import { MonthYearPicker } from "./month-year-picker";
 import { MonthlyBriefForm } from "./monthly-brief-form";
+import { ARABIC_STATUS_LABEL, ARABIC_STATUS_TONE } from "@/lib/arabic-content";
 import { AddEntryForm } from "./add-entry-form";
 import { CalendarGrid } from "./calendar-grid";
 import { EditEntryDate } from "./edit-entry-date";
@@ -213,6 +214,7 @@ export default async function ContentCalendarPage({
       urgent: t.isUrgent,
       team: t.group?.pod?.name ?? null,
       workflow: t.isUrgent ? null : WORKFLOW_LABEL[workflowOf(t)],
+      arabic: t.arabicContentStatus && ARABIC_STATUS_LABEL[t.arabicContentStatus],
     }));
 
   // Month at a glance — counted per post (a "Content + Design" pair is one entry, completed once both halves are).
@@ -332,6 +334,9 @@ export default async function ContentCalendarPage({
                 </span>
                 Urgent task
               </span>
+              <span>
+                <span className="font-semibold text-gs-red">AR</span> Arabic content
+              </span>
             </div>
           </div>
           <div className="mt-4">
@@ -354,12 +359,13 @@ export default async function ContentCalendarPage({
               <span className="ml-auto text-sm font-normal text-gs-gray">{monthLabel}</span>
             </h2>
             <div className="overflow-x-auto">
-              <table className="w-full min-w-190 text-sm">
+              <table className="w-full min-w-220 text-sm">
                 <thead className="border-b border-gs-gray/10 bg-gs-light/50 text-left text-[11px] font-semibold uppercase tracking-wider text-gs-gray/80">
                   <tr>
                     <th className="whitespace-nowrap px-4 py-3">Publish date</th>
                     <th className="whitespace-nowrap px-4 py-3">Topic / Title</th>
                     <th className="whitespace-nowrap px-4 py-3">Content type</th>
+                    <th className="whitespace-nowrap px-4 py-3">Arabic content</th>
                     <th className="whitespace-nowrap px-4 py-3">Workflow</th>
                     <th className="whitespace-nowrap px-4 py-3">Team</th>
                     <th className="whitespace-nowrap px-4 py-3">Status</th>
@@ -368,7 +374,7 @@ export default async function ContentCalendarPage({
                 <tbody>
                   {entries.length === 0 && (
                     <tr>
-                      <td colSpan={6} className="px-4 py-12 text-center">
+                      <td colSpan={7} className="px-4 py-12 text-center">
                         <p className="font-medium text-gs-black/80">No entries for {monthLabel} yet</p>
                         <p className="mt-1 text-sm text-gs-gray">
                           {canManage || canUrgent
@@ -426,6 +432,15 @@ export default async function ContentCalendarPage({
                           </span>
                         ) : (
                           "—"
+                        )}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3">
+                        {t.arabicContentStatus ? (
+                          <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-medium ${ARABIC_STATUS_TONE[t.arabicContentStatus]}`}>
+                            {ARABIC_STATUS_LABEL[t.arabicContentStatus]}
+                          </span>
+                        ) : (
+                          <span className="text-gs-gray">—</span>
                         )}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3">
