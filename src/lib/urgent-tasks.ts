@@ -24,16 +24,21 @@ import { getDashboardTaskScope, type DashTask } from "@/lib/dashboard";
 // page always agree.
 
 /**
- * Who gets the Urgent list (sidebar item, dashboard card, Urgent page): the Cluster Head whose role is limited to the
- * Social Media team (Ashna). She raises urgent requests from the Content Calendar, and this list is how she follows
- * them through. Nobody else gets it — not other Cluster Heads, Leads, Contributors or Admins; they still see a task's
- * Urgent priority wherever they work on it (My Tasks, My Reviews, boards, the Content Calendar). The Team Leads her
- * requests concern see those requests on their dashboard instead (getUrgentRequestsForLead below).
+ * Who gets the Urgent list (sidebar item, dashboard card, Urgent page): the Cluster Head whose role covers the Social
+ * Media team (Ashna), whether it is limited to that team or spans the whole cluster. The same people can raise urgent
+ * requests from the Content Calendar (canCreateUrgentCalendarTask), and this list is how they follow them through.
+ * Nobody else gets it — not other Cluster Heads, Leads, Contributors or Admins; they still see a task's Urgent priority
+ * wherever they work on it (My Tasks, My Reviews, boards, the Content Calendar). The Team Leads the requests concern see
+ * those requests on their dashboard instead (getUrgentRequestsForLead below).
  */
 export async function canSeeUrgentTasks(user: CurrentUser): Promise<boolean> {
-  const restrictedPodIds = user.roles.flatMap((r) => (r.role === "CLUSTER_HEAD" ? r.restrictedPodIds : []));
-  if (restrictedPodIds.length === 0) return false;
-  return (await prisma.pod.count({ where: { id: { in: restrictedPodIds }, name: SOCIAL_MEDIA_POD_NAME } })) > 0;
+  // The pods each Cluster Head role covers: the ones it is limited to, or every pod in its cluster.
+  const covered = user.roles.flatMap((r): Prisma.PodWhereInput[] => {
+    if (r.role !== "CLUSTER_HEAD" || !r.clusterId) return [];
+    return [r.restrictedPodIds.length > 0 ? { id: { in: r.restrictedPodIds } } : { clusterId: r.clusterId }];
+  });
+  if (covered.length === 0) return false;
+  return (await prisma.pod.count({ where: { name: SOCIAL_MEDIA_POD_NAME, OR: covered } })) > 0;
 }
 
 // Agency HQ day for an unassigned task's "days late" (no assignee location to key off) — same as the dashboards.
