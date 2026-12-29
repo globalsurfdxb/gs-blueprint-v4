@@ -93,7 +93,7 @@ export const ROLE_AUTHORITY: Record<RoleValue, string[]> = {
     "Sees every project in their cluster. With a pod restriction, only the projects and teams in their selected pods.",
     "Attaches and removes Task Groups, assigns Account Managers and Dependency Trackers, and manages milestones, the project team and sprints on those projects.",
     "Can move tasks between projects within their authority.",
-    "Oversees the Content Calendar where their cluster covers the Social Media team, and can raise urgent calendar tasks there.",
+    "Oversees the Content Calendar where their cluster covers the Social Media team: can update the Arabic content status and raise urgent calendar tasks there.",
     "When limited to the Social Media team, also gets the Urgent list (sidebar and dashboard) to follow those requests. No other role has the list; the Team Leads a request concerns see it on their dashboard.",
   ],
   LEAD: [

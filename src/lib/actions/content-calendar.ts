@@ -17,6 +17,7 @@ import { notifyUsers } from "@/lib/notifications";
 import { withCoLeads } from "@/lib/co-leads";
 import { getLocalDateString } from "@/lib/timezone";
 import { runAction } from "@/lib/run-action";
+import { ARABIC_STATUSES, type ArabicStatus } from "@/lib/arabic-content";
 import {
   CALENDAR_WORKFLOWS,
   calendarDueDate,
@@ -110,6 +111,7 @@ export async function createCalendarEntry(projectId: string, formData: FormData)
     contentTypeId: contentType.id,
     monthlyBriefId: monthlyBrief?.id,
     calendarWorkflow: workflow,
+    arabicContentStatus: formData.get("arabic") === "on" ? ("NOT_REQUESTED" as const) : null,
     createdById: user.id,
     // Unassigned — each group's own Lead delegates via the existing assign flow.
     assignedToId: null,
@@ -406,5 +408,48 @@ export async function updateCalendarEntryTitle(projectId: string, taskId: string
   revalidatePath(`/content-calendar/${projectId}`);
   revalidatePath(`/projects/${projectId}`);
   for (const id of ids) revalidatePath(`/projects/${projectId}/tasks/${id}`);
+  });
+}
+
+/**
+ * Marks a calendar post as Arabic (written by an outside team) and tracks the request to them; null = not Arabic. Set on
+ * the task page by anyone who can view the calendar: the project's Social Media Lead, the overseeing Cluster Head, and
+ * Managers and Super Admins. Unlike the date and topic it never locks, because it records what happened outside the console. Every task of the post is updated: both halves of a
+ * "Content + Design" pair, and the whole hand-off chain, whichever of its tasks it was changed from.
+ */
+export async function setArabicContentStatus(projectId: string, taskId: string, status: ArabicStatus | null) {
+  return runAction(async () => {
+    const user = await getCurrentUser();
+    if (!user) throw new Error("Not signed in.");
+
+    const socialMediaGroup = await prisma.taskGroup.findFirst({
+      where: { projectId, pod: { name: SOCIAL_MEDIA_POD_NAME } },
+    });
+    if (!canViewContentCalendar(user, socialMediaGroup)) {
+      throw new Error("Only this project's Social Media Lead or Cluster Head (or Admin) can change the Arabic content status.");
+    }
+    if (status !== null && !ARABIC_STATUSES.includes(status)) throw new Error("Choose a valid Arabic content status.");
+
+    const loaded = await loadEntryTasks(taskId);
+    if (!loaded || loaded.task.projectId !== projectId || !loaded.task.publishDate) {
+      throw new Error("Calendar entry not found.");
+    }
+
+    const ids = loaded.entryTasks.map((t) => t.id);
+    // Follow the hand-offs both ways (a chain: each task has at most one predecessor and one successor).
+    let previous = loaded.task.predecessorTaskId;
+    while (previous && !ids.includes(previous)) {
+      ids.push(previous);
+      previous = (await prisma.task.findUnique({ where: { id: previous }, select: { predecessorTaskId: true } }))?.predecessorTaskId ?? null;
+    }
+    let next = await prisma.task.findUnique({ where: { predecessorTaskId: taskId }, select: { id: true } });
+    while (next && !ids.includes(next.id)) {
+      ids.push(next.id);
+      next = await prisma.task.findUnique({ where: { predecessorTaskId: next.id }, select: { id: true } });
+    }
+    await prisma.task.updateMany({ where: { id: { in: ids } }, data: { arabicContentStatus: status } });
+
+    revalidatePath(`/content-calendar/${projectId}`);
+    for (const id of ids) revalidatePath(`/projects/${projectId}/tasks/${id}`);
   });
 }

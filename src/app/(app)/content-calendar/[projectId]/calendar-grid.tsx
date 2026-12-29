@@ -12,6 +12,8 @@ export type CalendarEntry = {
   team?: string | null;
   /** How the post is produced (e.g. "Content + Design"); shown in the hover tooltip. */
   workflow?: string | null;
+  /** Arabic posts: where the request to the outside team stands. The chip starts with "AR". */
+  arabic?: string | null;
 };
 
 // Monday-start week, matching the reference layout. Short single-letter forms are used on
@@ -78,11 +80,11 @@ export function CalendarGrid({
                         key={e.id}
                         href={`/projects/${e.projectId}/tasks/${e.id}`}
                         title={
-                          e.urgent
+                          (e.urgent
                             ? `Urgent${e.team ? ` · ${e.team}` : ""}: ${e.title}`
                             : e.workflow
                               ? `${e.workflow}: ${e.title}`
-                              : e.title
+                              : e.title) + (e.arabic ? ` (Arabic: ${e.arabic.toLowerCase()})` : "")
                         }
                         className={
                           e.urgent
@@ -92,6 +94,7 @@ export function CalendarGrid({
                       >
                         {e.urgent && <UrgentIcon className="h-3 w-3 shrink-0" />}
                         <span className="truncate">
+                          {e.arabic && "AR · "}
                           {e.urgent ? (e.team ?? e.contentType ?? "Post") : (e.contentType ?? "Post")}
                         </span>
                       </Link>

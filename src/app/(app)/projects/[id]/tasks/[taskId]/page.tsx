@@ -23,6 +23,8 @@ import {
   isCalendarPipelinePod,
   canApproveCalendarHandoff,
   canApproveCalendarFinalDelivery,
+  canViewContentCalendar,
+  SOCIAL_MEDIA_POD_NAME,
   canAssignTaskToSprint,
   canEditTaskDescription,
   canMoveTaskFromProject,
@@ -55,7 +57,10 @@ import { startTimer, stopTimer, editTimeLog } from "@/lib/actions/time-tracking"
 import { addComment, editComment, deleteComment, getMentionCandidates } from "@/lib/actions/comments";
 import { addAttachment, editAttachment, deleteAttachment } from "@/lib/actions/attachments";
 import { formatDuration, secondsSince, MONTH_NAMES, formatDate } from "@/lib/format";
+import { ARABIC_STATUS_LABEL } from "@/lib/arabic-content";
 import { WORKFLOW_LABEL, calendarDueDate, workflowOf } from "@/lib/calendar-workflow";
+import { setArabicContentStatus } from "@/lib/actions/content-calendar";
+import { ArabicStatusControl } from "./arabic-status";
 import { AddSubtaskForm } from "./add-subtask-form";
 import { TaskStatusActions } from "./task-status-actions";
 import { TaskTimer } from "./task-timer";
@@ -276,6 +281,10 @@ export default async function TaskDetailPage({
     task.status === "COMPLETED" &&
     !task.calendarApprovedAt &&
     (await canApproveCalendarFinalDelivery(user, project.id));
+  // Every task on the calendar can be marked as Arabic, urgent ones included.
+  const canSetArabic =
+    task.publishDate !== null &&
+    canViewContentCalendar(user, project.taskGroups.find((g) => g.pod?.name === SOCIAL_MEDIA_POD_NAME) ?? null);
   const destinationGroups = project.taskGroups
     .filter((g) => g.id !== task.groupId)
     .map((g) => ({ id: g.id, name: g.name, isDesign: g.pod?.name === DESIGN_POD_NAME }));
@@ -471,6 +480,17 @@ export default async function TaskDetailPage({
           {task.publishDate && <DetailRow label="Publish date">{formatDate(task.publishDate)}</DetailRow>}
           {task.contentType && <DetailRow label="Content type">{task.contentType.name}</DetailRow>}
           {calendarWorkflow && <DetailRow label="Workflow">{WORKFLOW_LABEL[calendarWorkflow]}</DetailRow>}
+          {canSetArabic ? (
+            <DetailRow label="Arabic content">
+              <ArabicStatusControl
+                status={task.arabicContentStatus}
+                title={task.name}
+                action={setArabicContentStatus.bind(null, project.id, task.id)}
+              />
+            </DetailRow>
+          ) : (
+            task.arabicContentStatus && <DetailRow label="Arabic content">{ARABIC_STATUS_LABEL[task.arabicContentStatus]}</DetailRow>
+          )}
           {totalSeconds > 0 && <DetailRow label="Time logged">{formatDuration(totalSeconds)}</DetailRow>}
         </dl>
       </section>
