@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "test": "tsx --test src/lib/kpi/calculate.test.ts src/lib/kpi/present.test.ts src/lib/kpi/people-map.test.ts src/lib/stuck.test.ts",
     "postinstall": "prisma generate"
   },
   "dependencies": {

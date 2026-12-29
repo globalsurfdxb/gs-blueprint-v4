@@ -14,6 +14,9 @@ const STATUS_OPTIONS: { value: string; label: string }[] = [
   { value: "REVISION", label: "Revision" },
   { value: "COMPLETED", label: "Completed" },
   { value: "ON_HOLD", label: "On Hold" },
+  { value: "OPEN", label: "Not completed" },
+  { value: "TODO", label: "To do (New, On Hold)" },
+  { value: "WORKING", label: "In progress (incl. Revision)" },
 ];
 
 function str(v: string | string[] | undefined): string {
@@ -42,10 +45,12 @@ export default async function SearchPage({
     taskType: str(sp.taskType),
     severity: str(sp.severity),
     sprint: str(sp.sprint),
+    team: str(sp.team),
+    level: str(sp.level),
   };
 
   const hasQuery = Boolean(
-    params.q || params.clientId || params.projectId || params.status || params.assignedToId || params.dueFrom || params.dueTo || params.timer || params.taskType || params.sprint,
+    params.q || params.clientId || params.projectId || params.status || params.assignedToId || params.dueFrom || params.dueTo || params.timer || params.taskType || params.sprint || params.team,
   );
 
   const options = await getSearchFilterOptions(user);
@@ -99,6 +104,18 @@ export default async function SearchPage({
                 ))}
               </Select>
             </label>
+            {options.teams.length > 0 && (
+              <label className="flex flex-col gap-1.5">
+                <span className="text-xs font-medium text-gs-gray">Team</span>
+                <Select name="team" defaultValue={params.team} className={fieldClass}>
+                  <option value="">All teams</option>
+                  {options.teams.map((t) => (
+                    <option key={t.id} value={t.id}>{t.name}</option>
+                  ))}
+                  <option value="none">No team</option>
+                </Select>
+              </label>
+            )}
             <label className="flex flex-col gap-1.5">
               <span className="text-xs font-medium text-gs-gray">Status</span>
               <Select name="status" defaultValue={params.status} className={fieldClass}>
@@ -130,6 +147,13 @@ export default async function SearchPage({
                 <option value="">Any</option>
                 <option value="STANDARD">Standard</option>
                 <option value="BUG">Bug</option>
+              </Select>
+            </label>
+            <label className="flex flex-col gap-1.5">
+              <span className="text-xs font-medium text-gs-gray">Subtasks</span>
+              <Select name="level" defaultValue={params.level} className={fieldClass}>
+                <option value="">Included</option>
+                <option value="main">Left out</option>
               </Select>
             </label>
             {params.taskType === "BUG" && (

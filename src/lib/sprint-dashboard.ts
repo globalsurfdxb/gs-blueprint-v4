@@ -9,13 +9,13 @@ import {
   isLeadOfGroup,
   ownTeamProjectWhere,
 } from "@/lib/permissions";
-import { isBottleneck } from "@/lib/dashboard";
+import { isStuck, recentActivity } from "@/lib/stuck";
 import { daysOverdue } from "@/lib/timezone";
 import { secondsSince } from "@/lib/format";
 
 // Sprint Progress Dashboard (PRD 8.14) — extends the 8.8 dashboards, scoped to Sprint-enabled
 // Task Groups only. A Development Lead sees their own pod; a Cluster Head / Admin see per their
-// existing scope (5.2). Reuses the exact 8.8 bottleneck rule (isBottleneck) and the per-user
+// existing scope (5.2). Reuses the exact 8.8 stuck rule (isStuck) and the per-user
 // overdue rule (daysOverdue) — no new detection logic, no new report.
 
 export type SprintProgressRow = {
@@ -98,6 +98,7 @@ export async function getSprintProgressData(user: CurrentUser): Promise<SprintPr
       status: true,
       dueDate: true,
       updatedAt: true,
+      ...recentActivity(now),
       assignedToId: true,
       assignedTo: { select: { name: true, location: true } },
       sprint: { select: { id: true, name: true, status: true, projectId: true, project: { select: { name: true, client: { select: { name: true } } } } } },
@@ -133,7 +134,7 @@ export async function getSprintProgressData(user: CurrentUser): Promise<SprintPr
       const late = daysOverdue(t.dueDate, t.assignedTo?.location, now);
       if (late !== null && late > 0) row.overdue += 1;
     }
-    if (isBottleneck(t.status, t.updatedAt, now)) row.stuck += 1;
+    if (isStuck(t, now)) row.stuck += 1;
   }
   for (const row of bySprintId.values()) {
     row.completionPct = row.totalTasks > 0 ? Math.round((row.completedTasks / row.totalTasks) * 100) : 0;

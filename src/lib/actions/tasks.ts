@@ -534,6 +534,8 @@ export async function deleteTask(taskId: string, _formData: FormData) {
       where: { predecessorTaskId: { in: ids } },
       data: { predecessorTaskId: null },
     }),
+    // Held and resumed while still New leaves history on a task that can otherwise be deleted.
+    prisma.taskStatusEvent.deleteMany({ where: { taskId: { in: ids } } }),
     prisma.taskAttachment.deleteMany({ where: { taskId: { in: ids } } }),
     prisma.notification.deleteMany({ where: { relatedTaskId: { in: ids } } }),
     // Subtasks (children) before the parent to satisfy the self-referential FK.

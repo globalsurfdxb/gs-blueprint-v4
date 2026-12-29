@@ -62,7 +62,7 @@ export const ROLE_SCOPE: Record<RoleValue, string> = {
 /**
  * Each role's original permissions — the rows the migrations insert, and what "Restore" puts back.
  * Keep in step with migrations 20261215120000 (role_permissions) and 20261216120000 (Manage Task
- * Templates for Leads and Cluster Heads).
+ * Templates for Leads and Cluster Heads). View KPIs is off for every role until a Super Admin turns it on.
  */
 export const DEFAULT_ROLE_PERMISSIONS: Record<EditableRole, PermissionKey[]> = {
   CLUSTER_HEAD: [

@@ -14,6 +14,7 @@ import {
 import { notifyUsers } from "@/lib/notifications";
 import { withCoLeads } from "@/lib/co-leads";
 import { getLocalDateString } from "@/lib/timezone";
+import { logStatusEvent } from "@/lib/task-activity";
 import type { Task, TaskGroup, Pod } from "@/generated/prisma/client";
 import { runAction } from "@/lib/run-action";
 import { calendarDueDate, workflowOf } from "@/lib/calendar-workflow";
@@ -322,6 +323,8 @@ export async function requestCalendarRevision(taskId: string, formData: FormData
       where: { id: taskId },
       data: { status: "IN_PROGRESS", completedAt: null, revisionCount: { increment: 1 } },
     });
+    // Logged as REVISION although the task lands back In Progress, like any other send-back (sendToRevision).
+    await logStatusEvent(task, "REVISION", user.id);
     if (note) {
       await prisma.comment.create({ data: { taskId, authorId: user.id, text: `Revision requested: ${note}` } });
     }

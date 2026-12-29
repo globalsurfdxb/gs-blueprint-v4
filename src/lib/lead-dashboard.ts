@@ -3,15 +3,16 @@ import { prisma } from "@/lib/prisma";
 import { formatDate } from "@/lib/format";
 import type { CurrentUser } from "@/lib/auth";
 import { daysOverdue } from "@/lib/timezone";
+import { isStuck, recentActivity } from "@/lib/stuck";
 import { ledGroupsWhere, SOCIAL_MEDIA_POD_NAME } from "@/lib/permissions";
 import type { DashTask } from "@/lib/dashboard";
+import type { Prisma } from "@/generated/prisma/client";
 
 // The Lead's own operational view (a lean counterpart to the Admin/Cluster Head oversight
 // dashboard, PRD 8.8). Scoped to the Task Groups this user personally leads, aggregated
 // across every project — the cross-project roll-up of their pod's work they can't get from
 // My Tasks (their own work) or My Reviews (their action queue) alone.
 
-const BOTTLENECK_DAYS = 3;
 const FALLBACK_LOCATION = "DUBAI";
 
 export type TeamMemberLoad = {
@@ -33,6 +34,40 @@ export type LeadDashboardData = {
   team: TeamMemberLoad[];
 };
 
+/**
+ * The open top-level tasks a Lead tracks: their groups' work and, for a Social Media Lead, their calendar and urgent tasks.
+ * Shared with the "All open" list in My Reviews, which the Team Workload bars open.
+ */
+export async function leadOpenTasksWhere(user: CurrentUser): Promise<Prisma.TaskWhereInput> {
+  // A Social Media Lead's Content Calendar entries are tasks in the Content group (someone else's), but they are her
+  // work to track, so they roll up here too.
+  const calendarProjectIds = (
+    await prisma.taskGroup.findMany({
+      where: { ...ledGroupsWhere(user), pod: { name: SOCIAL_MEDIA_POD_NAME } },
+      select: { projectId: true },
+    })
+  ).map((g) => g.projectId);
+  return {
+    AND: [
+      {
+        OR: [
+          { group: ledGroupsWhere(user) },
+          { projectId: { in: calendarProjectIds }, publishDate: { not: null }, contentTypeId: { not: null } },
+          // Urgent tasks raised for her projects' Content / Design teams (these may carry no Content Type).
+          { projectId: { in: calendarProjectIds }, isUrgent: true },
+        ],
+      },
+      // A Lead an Admin has restricted to their own tasks only rolls up their own work.
+      user.restrictToOwnTasks ? { OR: [{ assignedToId: user.id }, { createdById: user.id }] } : {},
+    ],
+    // Subtasks are a private breakdown for one person (PRD 8.2), not group deliverables to track here.
+    parentTaskId: null,
+    status: { not: "COMPLETED" },
+    // Completed projects are hidden from a Lead's day-to-day view.
+    project: { status: { not: "COMPLETED" } },
+  };
+}
+
 export async function getLeadDashboardData(user: CurrentUser): Promise<LeadDashboardData> {
   const now = new Date();
 
@@ -53,42 +88,15 @@ export async function getLeadDashboardData(user: CurrentUser): Promise<LeadDashb
   };
   if (groups.length === 0) return empty;
 
-  const groupIds = groups.map((g) => g.id);
   const podIds = groups.map((g) => g.podId).filter((id): id is string => id !== null);
 
-  // Top-level, still-open tasks across all the Lead's groups. Subtasks are excluded — they're
-  // a private breakdown for one person (PRD 8.2), not group deliverables to track here.
-  // A Social Media Lead's Content Calendar entries are tasks in the Content group (someone else's), but they are her
-  // work to track, so they roll up here too.
-  const calendarProjectIds = groups.length
-    ? (
-        await prisma.taskGroup.findMany({
-          where: { ...ledGroupsWhere(user), pod: { name: SOCIAL_MEDIA_POD_NAME } },
-          select: { projectId: true },
-        })
-      ).map((g) => g.projectId)
-    : [];
-
   const tasks = await prisma.task.findMany({
-    // Completed projects are hidden from a Lead's day-to-day view.
-    where: {
-      AND: [
-        {
-          OR: [
-            { groupId: { in: groupIds } },
-            { projectId: { in: calendarProjectIds }, publishDate: { not: null }, contentTypeId: { not: null } },
-            // Urgent tasks raised for her projects' Content / Design teams (these may carry no Content Type).
-            { projectId: { in: calendarProjectIds }, isUrgent: true },
-          ],
-        },
-        // A Lead an Admin has restricted to their own tasks only rolls up their own work.
-        user.restrictToOwnTasks ? { OR: [{ assignedToId: user.id }, { createdById: user.id }] } : {},
-      ],
-      parentTaskId: null,
-      status: { not: "COMPLETED" },
-      project: { status: { not: "COMPLETED" } },
+    where: await leadOpenTasksWhere(user),
+    include: {
+      assignedTo: { select: { id: true, name: true, location: true } },
+      project: { select: { name: true, client: { select: { name: true } } } },
+      ...recentActivity(now),
     },
-    include: { assignedTo: { select: { id: true, name: true, location: true } }, project: { select: { name: true, client: { select: { name: true } } } } },
     orderBy: { dueDate: "asc" },
   });
 
@@ -112,7 +120,6 @@ export async function getLeadDashboardData(user: CurrentUser): Promise<LeadDashb
   let reviewCount = 0;
   let unassignedCount = 0;
   let flaggedCount = 0;
-  const bottleneckCutoff = new Date(now.getTime() - BOTTLENECK_DAYS * 24 * 60 * 60 * 1000);
 
   // Per-assignee tallies for the Team Workload widget — the piece that's genuinely
   // Lead-specific: who's carrying how much, and who's free to take the next handoff.
@@ -133,7 +140,7 @@ export async function getLeadDashboardData(user: CurrentUser): Promise<LeadDashb
     if (t.assignedToId === null) unassignedCount += 1;
     if (t.revisionCount >= 2) flaggedCount += 1;
     if (t.status !== "ON_HOLD" && isLate) overdueTasks.push(d);
-    if ((t.status === "IN_PROGRESS" || t.status === "REVIEW") && t.updatedAt < bottleneckCutoff) bottlenecks.push(d);
+    if (isStuck(t, now)) bottlenecks.push(d);
     if (t.revisionCount >= 1) revisionTasks.push(d);
     if (t.assignedTo) bumpLoad(t.assignedTo.id, t.assignedTo.name, isLate, t.status === "IN_PROGRESS");
   }

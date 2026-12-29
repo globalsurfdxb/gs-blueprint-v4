@@ -27,13 +27,28 @@ export function Avatar({ name }: { name: string | null }) {
   );
 }
 
-/** A ring split into parts, with whatever should sit in the middle. The parts are also written out next to it by the caller. */
+const RADIUS = 17;
+/** The point on the ring at a percentage of the way round, clockwise from the top. */
+const pointAt = (pct: number) => {
+  const angle = (pct / 100) * 2 * Math.PI;
+  return `${20 + RADIUS * Math.sin(angle)} ${20 - RADIUS * Math.cos(angle)}`;
+};
+const arc = (from: number, to: number) =>
+  to - from >= 100
+    ? `M${pointAt(0)}A${RADIUS} ${RADIUS} 0 1 1 ${pointAt(50)}A${RADIUS} ${RADIUS} 0 1 1 ${pointAt(100)}`
+    : `M${pointAt(from)}A${RADIUS} ${RADIUS} 0 ${to - from > 50 ? 1 : 0} 1 ${pointAt(to)}`;
+
+/**
+ * A ring split into parts, with whatever should sit in the middle. A part with an `href` opens it. The parts are also
+ * written out next to the ring by the caller, with the same links, so the ring itself is skipped by keyboards and screen
+ * readers. A link in the middle needs `pointer-events-auto`.
+ */
 export function Ring({
   parts,
   size,
   children,
 }: {
-  parts: { key: string; value: number; color: string }[];
+  parts: { key: string; value: number; color: string; label: string; href?: string }[];
   size: number;
   children: React.ReactNode;
 }) {
@@ -42,30 +57,53 @@ export function Ring({
   const gap = shown.length > 1 ? 2 : 0;
   return (
     <div className="relative shrink-0" style={{ width: size, height: size }}>
-      <svg aria-hidden viewBox="0 0 40 40" className="h-full w-full -rotate-90">
-        <circle cx="20" cy="20" r="17" fill="none" stroke="currentColor" strokeWidth="4" className="text-gs-gray/10" />
+      <svg aria-hidden viewBox="0 0 40 40" fill="none" className="h-full w-full overflow-visible">
+        <circle cx="20" cy="20" r={RADIUS} stroke="currentColor" strokeWidth="4" className="text-gs-gray/10" />
         {shown.map((p, i) => {
-          const before = shown.slice(0, i).reduce((n, q) => n + q.value, 0);
-          const length = Math.max(1, (p.value / total) * 100 - gap);
-          return (
-            <circle
-              key={p.key}
-              cx="20"
-              cy="20"
-              r="17"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="4"
-              pathLength={100}
-              strokeDasharray={`${length} ${100 - length}`}
-              strokeDashoffset={-((before / total) * 100 + gap / 2)}
-              className={p.color}
-            />
+          const from = (shown.slice(0, i).reduce((n, q) => n + q.value, 0) / total) * 100 + gap / 2;
+          const d = arc(from, from + Math.max(1, (p.value / total) * 100 - gap));
+          const part = (
+            <>
+              <title>{`${p.label}: ${p.value}`}</title>
+              <path d={d} stroke="currentColor" strokeWidth="4" className={`${p.color} ${p.href ? "transition-[stroke-width] group-hover:[stroke-width:5.5]" : ""}`} />
+              {/* A wider, invisible stroke, so a thin ring is easy to hit. */}
+              <path d={d} stroke="transparent" strokeWidth="8" />
+            </>
+          );
+          return p.href ? (
+            <Link key={p.key} href={p.href} tabIndex={-1} className="group outline-none">
+              {part}
+            </Link>
+          ) : (
+            <g key={p.key}>{part}</g>
           );
         })}
       </svg>
-      <div className="absolute inset-0 flex flex-col items-center justify-center">{children}</div>
+      <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">{children}</div>
     </div>
+  );
+}
+
+/** One entry beside a ring: its colour, count and name, opening the same list as its part of the ring. */
+export function LegendItem({ dot, value, label, href }: { dot: string; value: number; label: string; href?: string }) {
+  const body = (
+    <>
+      <span aria-hidden className={`h-2 w-2 rounded-full ${dot}`} />
+      <span className="font-semibold text-gs-black">{value}</span>
+      {label}
+    </>
+  );
+  const cls = "inline-flex items-center gap-1.5";
+  return (
+    <li>
+      {href && value > 0 ? (
+        <Link href={href} className={`${cls} underline-offset-2 hover:text-gs-black hover:underline`}>
+          {body}
+        </Link>
+      ) : (
+        <span className={cls}>{body}</span>
+      )}
+    </li>
   );
 }
 
@@ -167,7 +205,8 @@ export function WorkloadBars({
   people,
   emptyText,
 }: {
-  people: { id: string; name: string; open: number; note: React.ReactNode; idleNote?: string }[];
+  /** `href` opens the person's open tasks. */
+  people: { id: string; name: string; open: number; note: React.ReactNode; idleNote?: string; href?: string }[];
   emptyText: string;
 }) {
   if (people.length === 0) return <EmptyState text={emptyText} />;
@@ -178,21 +217,34 @@ export function WorkloadBars({
     <div className="px-5 py-4">
       {busy.length > 0 && (
         <ul className="flex flex-col gap-4">
-          {busy.map((p) => (
-            <li key={p.id} className="flex items-center gap-3">
-              <Avatar name={p.name} />
-              <div className="min-w-0 flex-1">
-                <div className="flex items-baseline justify-between gap-3">
-                  <span className="truncate text-sm font-medium">{p.name}</span>
-                  <span className="shrink-0 text-xs text-gs-gray">{p.note}</span>
+          {busy.map((p) => {
+            const row = (
+              <>
+                <Avatar name={p.name} />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span className="truncate text-sm font-medium">{p.name}</span>
+                    <span className="shrink-0 text-xs text-gs-gray">{p.note}</span>
+                  </div>
+                  <div className="mt-1.5 flex items-center gap-2">
+                    <span aria-hidden className="h-2 rounded-full bg-sky-500" style={{ width: `calc((100% - 4rem) * ${p.open / max})` }} />
+                    <span className="whitespace-nowrap text-xs font-semibold">{`${p.open} open`}</span>
+                  </div>
                 </div>
-                <div className="mt-1.5 flex items-center gap-2">
-                  <span aria-hidden className="h-2 rounded-full bg-sky-500" style={{ width: `calc((100% - 4rem) * ${p.open / max})` }} />
-                  <span className="whitespace-nowrap text-xs font-semibold">{`${p.open} open`}</span>
-                </div>
-              </div>
-            </li>
-          ))}
+              </>
+            );
+            return (
+              <li key={p.id}>
+                {p.href ? (
+                  <Link href={p.href} className="-mx-2 -my-1.5 flex items-center gap-3 rounded-lg px-2 py-1.5 transition-colors hover:bg-gs-light">
+                    {row}
+                  </Link>
+                ) : (
+                  <div className="flex items-center gap-3">{row}</div>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
       {free.length > 0 && (

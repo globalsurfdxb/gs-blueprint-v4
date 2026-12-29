@@ -12,6 +12,7 @@ import {
   canAccessContentCalendar,
   canViewDashboard,
   canViewHoursReport,
+  canViewKpis,
   canViewReports,
   canSearch,
   canManageContentTypes,
@@ -103,6 +104,10 @@ export function getNavItems(
 
   if (canViewHoursReport(user) || canViewReports(user)) {
     items.push({ label: "Reports", href: "/reports" });
+  }
+
+  if (canViewKpis(user)) {
+    items.push({ label: "KPIs", href: "/kpis" });
   }
 
   if (canSearch(user)) {

@@ -531,6 +531,7 @@ export async function deleteProject(
       await tx.milestone.deleteMany({ where: { projectId } });
       await tx.projectMember.deleteMany({ where: { projectId } });
       await tx.taskGroup.deleteMany({ where: { projectId } });
+      await tx.kpiSnapshot.deleteMany({ where: { subjectId: projectId } });
       await tx.project.delete({ where: { id: projectId } });
     },
     { timeout: 60000 },

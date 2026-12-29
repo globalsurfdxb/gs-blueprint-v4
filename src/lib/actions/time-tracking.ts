@@ -7,7 +7,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { canLogTime, canEditTimeLog } from "@/lib/permissions";
 import { localInputToUtc } from "@/lib/timezone";
 import { runAction } from "@/lib/run-action";
-import { logBugStatusEvent, revalidateTaskSurfaces, startTimerFor } from "@/lib/task-activity";
+import { logStatusEvent, revalidateTaskSurfaces, startTimerFor } from "@/lib/task-activity";
 
 export async function startTimer(projectId: string, taskId: string, _formData: FormData) {
   return runAction(async () => {
@@ -29,7 +29,7 @@ export async function startTimer(projectId: string, taskId: string, _formData: F
   // Starting work is what moves a New task to In Progress (QA F-06) — status follows activity.
   if (task.status === "NEW") {
     await prisma.task.update({ where: { id: taskId }, data: { status: "IN_PROGRESS" } });
-    await logBugStatusEvent(task, "IN_PROGRESS", user.id);
+    await logStatusEvent(task, "IN_PROGRESS", user.id);
   }
 
   revalidateTaskSurfaces(projectId, taskId);

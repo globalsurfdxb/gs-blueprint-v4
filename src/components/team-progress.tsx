@@ -1,23 +1,38 @@
 import Link from "next/link";
-import { Ring } from "@/components/dashboard-panels";
+import { LegendItem, Ring } from "@/components/dashboard-panels";
 import { EmptyState } from "@/components/dashboard-ui";
 import { SEGMENTS } from "@/components/sprint-progress";
 import type { TeamProgressData, TeamProgressRow } from "@/lib/team-progress";
 
-/** One team: a ring split by status around the share done, and the counts behind it. */
-function TeamCard({ team }: { team: TeamProgressRow }) {
+/** The Search status that lists the same tasks as each segment. */
+const STATUS_OF = { completed: "COMPLETED", review: "REVIEW", inProgress: "WORKING", notStarted: "TODO" } as const;
+
+/** One team: a ring split by status around the share done, and the counts behind it. Every part opens its tasks in Search. */
+function TeamCard({ team, from, to }: { team: TeamProgressRow; from: string; to: string }) {
+  const due = `/search?team=${team.id}&level=main&dueFrom=${from}&dueTo=${to}`;
+  const hrefOf = (key: keyof typeof STATUS_OF) => `${due}&status=${STATUS_OF[key]}`;
   return (
     <li className="flex flex-col rounded-2xl border border-gs-gray/15 p-4">
       <div className="flex items-center gap-4">
-        <Ring size={84} parts={SEGMENTS.map((s) => ({ key: s.key, value: team[s.key], color: s.ring }))}>
-          <span className={`font-heading text-lg font-bold tracking-tight ${team.percent === null ? "text-gs-gray" : ""}`}>
-            {team.percent === null ? "—" : `${team.percent}%`}
-          </span>
+        <Ring size={84} parts={SEGMENTS.map((s) => ({ key: s.key, value: team[s.key], color: s.ring, label: s.label, href: hrefOf(s.key) }))}>
+          {team.percent === null ? (
+            <span className="font-heading text-lg font-bold tracking-tight text-gs-gray">—</span>
+          ) : (
+            <Link href={due} tabIndex={-1} aria-hidden className="pointer-events-auto outline-none font-heading text-lg font-bold tracking-tight hover:text-gs-red">
+              {`${team.percent}%`}
+            </Link>
+          )}
         </Ring>
         <div className="min-w-0">
           <h3 className="truncate text-sm font-semibold" title={team.name}>{team.name}</h3>
           <p className="mt-0.5 text-sm text-gs-gray">
-            {team.percent === null ? "None due this month" : `${team.completed} of ${team.total} done`}
+            {team.percent === null ? (
+              "None due this month"
+            ) : (
+              <Link href={due} aria-label={`${team.completed} of ${team.total} done: ${team.name}`} className="underline-offset-2 hover:text-gs-black hover:underline">
+                {`${team.completed} of ${team.total} done`}
+              </Link>
+            )}
           </p>
           {team.overdue > 0 && (
             <Link
@@ -35,11 +50,7 @@ function TeamCard({ team }: { team: TeamProgressRow }) {
       {team.percent !== null && (
         <ul className="mt-4 flex flex-wrap gap-x-4 gap-y-1 border-t border-gs-gray/10 pt-3 text-xs text-gs-gray">
           {SEGMENTS.filter((s) => team[s.key] > 0).map((s) => (
-            <li key={s.key} className="inline-flex items-center gap-1.5">
-              <span aria-hidden className={`h-2 w-2 rounded-full ${s.dot}`} />
-              <span className="font-semibold text-gs-black">{team[s.key]}</span>
-              {s.label}
-            </li>
+            <LegendItem key={s.key} dot={s.dot} value={team[s.key]} label={s.label} href={hrefOf(s.key)} />
           ))}
         </ul>
       )}
@@ -72,7 +83,7 @@ export function TeamProgressSection({ data }: { data: TeamProgressData | null })
       {busy.length > 0 && (
         <ul className="mt-4 grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr))]">
           {busy.map((t) => (
-            <TeamCard key={t.id} team={t} />
+            <TeamCard key={t.id} team={t} from={data.from} to={data.to} />
           ))}
         </ul>
       )}

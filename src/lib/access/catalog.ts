@@ -19,6 +19,7 @@ export const PERMISSION = {
   VIEW_DASHBOARD: "VIEW_DASHBOARD",
   VIEW_REPORTS: "VIEW_REPORTS",
   VIEW_HOURS_REPORT: "VIEW_HOURS_REPORT",
+  VIEW_KPIS: "VIEW_KPIS",
   CREATE_PROJECTS: "CREATE_PROJECTS",
   CREATE_CLIENTS: "CREATE_CLIENTS",
   MANAGE_CLIENTS: "MANAGE_CLIENTS",
@@ -61,6 +62,13 @@ export const PERMISSION_CATALOG: PermissionDef[] = [
     group: "Oversight",
     description:
       "Timesheet hours: Contributors see their own, Leads their team's, others their cluster's.",
+  },
+  {
+    key: PERMISSION.VIEW_KPIS,
+    label: "View KPIs",
+    group: "Oversight",
+    description:
+      "KPIs: Contributors see their own, Leads also their team's, Cluster Heads their cluster's.",
   },
   {
     key: PERMISSION.CREATE_PROJECTS,

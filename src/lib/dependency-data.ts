@@ -2,7 +2,7 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { getTaskRound } from "@/lib/task-chain";
 import { isCrossDepartmentTask } from "@/lib/dependency-tracker";
-import { isBottleneck } from "@/lib/dashboard";
+import { isStuck, recentActivity } from "@/lib/stuck";
 import { daysOverdue } from "@/lib/timezone";
 import type { DependencyGroup, DependencyRow } from "@/components/dependency-project-groups";
 import type { TaskStatus } from "@/generated/prisma/client";
@@ -47,6 +47,8 @@ export function dueRange(due: string, from: string | undefined, to: string | und
   return { from: null, to: null };
 }
 
+type LoadedGroup = Omit<DependencyGroup, "rows"> & { rows: (DependencyRow & { stuck: boolean })[] };
+
 /**
  * Load a coordinator's cross-department tasks, grouped by project, applying the shared filters.
  * Cross-department = the task's discipline differs from the project's home discipline (Service
@@ -60,7 +62,8 @@ export async function loadDependencyGroups(
     status?: string | null;
     range?: { from: string | null; to: string | null };
   },
-): Promise<DependencyGroup[]> {
+  now = new Date(),
+): Promise<LoadedGroup[]> {
   const statusWhere = opts.status
     ? { status: opts.status as TaskStatus }
     : opts.excludeCompleted
@@ -83,6 +86,7 @@ export async function loadDependencyGroups(
         include: {
           group: { select: { name: true, pod: { select: { name: true } } } },
           assignedTo: { select: { name: true } },
+          ...recentActivity(now),
         },
       },
     },
@@ -97,13 +101,13 @@ export async function loadDependencyGroups(
     return true;
   };
 
-  const groups: DependencyGroup[] = [];
+  const groups: LoadedGroup[] = [];
   for (const p of projects) {
     const filtered = p.tasks.filter(
       (t) => isCrossDepartmentTask(p.serviceType.name, t.group?.pod?.name) && inRange(t.dueDate),
     );
     if (filtered.length === 0) continue;
-    const rows = await Promise.all(filtered.map(async (t) => ({ task: t, round: await getTaskRound(t) })));
+    const rows = await Promise.all(filtered.map(async (t) => ({ task: t, round: await getTaskRound(t), stuck: isStuck(t, now) })));
     groups.push({ project: { id: p.id, name: p.name, client: p.client }, rows });
   }
   return groups;
@@ -116,7 +120,7 @@ export async function loadDependencyGroups(
 // cross-department task on the coordinator's tracked projects — then derives both the summary
 // KPI figures and the filtered list from that same set. This keeps every tile figure and the
 // list it filters into strictly consistent (no second query, no divergent visibility logic),
-// and guarantees the "Stuck" figure reuses the Section 8.8 bottleneck rule verbatim.
+// and guarantees the "Stuck" figure reuses the Section 8.8 stuck rule verbatim.
 // ─────────────────────────────────────────────────────────────────────────────
 
 export type TrackerRow = {
@@ -131,7 +135,7 @@ export type TrackerRow = {
 /** Flatten the active universe into enriched rows, deriving discipline, days-late (in the
  * viewer's calendar day, matching the list column) and the shared 8.8 "stuck" flag. */
 export async function loadActiveTrackerRows(userId: string, viewerLocation: string, now: Date): Promise<TrackerRow[]> {
-  const groups = await loadDependencyGroups(userId, { excludeCompleted: true });
+  const groups = await loadDependencyGroups(userId, { excludeCompleted: true }, now);
   const rows: TrackerRow[] = [];
   for (const g of groups) {
     for (const r of g.rows) {
@@ -141,7 +145,7 @@ export async function loadActiveTrackerRows(userId: string, viewerLocation: stri
         round: r.round,
         discipline: r.task.group?.pod?.name ?? "Ungrouped",
         daysLate: daysOverdue(r.task.dueDate, viewerLocation, now),
-        stuck: isBottleneck(r.task.status, r.task.updatedAt, now),
+        stuck: r.stuck,
       });
     }
   }

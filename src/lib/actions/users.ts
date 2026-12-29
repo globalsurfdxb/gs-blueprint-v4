@@ -328,6 +328,7 @@ export async function deleteUser(
     prisma.taskGroupCoLead.deleteMany({ where: { userId } }),
     prisma.taskGroupCoLead.updateMany({ where: { addedById: userId }, data: { addedById: null } }),
     prisma.notification.deleteMany({ where: { userId } }),
+    prisma.kpiSnapshot.deleteMany({ where: { subjectId: userId } }),
     prisma.user.delete({ where: { id: userId } }),
   ]);
 
@@ -417,6 +418,8 @@ export async function reassignAndDeleteUser(
       await tx.taskGroupCoLead.updateMany({ where: { addedById: userId }, data: { addedById: targetId } });
 
       await tx.notification.deleteMany({ where: { userId } });
+      // KPI figures describe the person, so they go with the account rather than to whoever takes over the work.
+      await tx.kpiSnapshot.deleteMany({ where: { subjectId: userId } });
       await tx.userRolePod.deleteMany({ where: { userRoleId: { in: user.roles.map((r) => r.id) } } });
       await tx.userRole.deleteMany({ where: { userId } });
       await tx.user.delete({ where: { id: userId } });

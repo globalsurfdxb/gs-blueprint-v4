@@ -874,6 +874,45 @@ model TaskStatusEvent {
   @@map("task_status_events")
 }
 
+// What a KPI figure is about. TEAM is a pod; LEAD_TEAM is every task group one Lead (or co-Lead) leads, taken together.
+enum KpiSubjectType {
+  PERSON
+  LEAD_TEAM
+  TEAM
+  PROJECT
+  CLUSTER
+  AGENCY
+}
+
+enum KpiPeriodType {
+  WEEK
+  MONTH
+}
+
+// KPI figures, one row per KPI, subject and period, written by the nightly job (/api/jobs/kpi-snapshot) and read by the
+// KPI page. Rerunning a period replaces its rows. A subject with nothing to measure has no row.
+model KpiSnapshot {
+  id           String         @id @default(cuid())
+  // A key from src/lib/kpi/catalog.ts.
+  kpi          String
+  subjectType  KpiSubjectType @map("subject_type")
+  // The user, pod, project or cluster id ("all" for the agency). Not a foreign key, since it points at several tables:
+  // deleting a user or project removes their rows in code.
+  subjectId    String         @map("subject_id")
+  periodType   KpiPeriodType  @map("period_type")
+  // First day of the period: a Monday, or the 1st of the month.
+  periodStart  DateTime       @map("period_start") @db.Date
+  // A share (0 to 1), or days for cycle time. numerator / denominator are the tasks behind it.
+  value        Float
+  numerator    Int
+  denominator  Int
+  calculatedAt DateTime       @map("calculated_at")
+
+  @@unique([periodType, periodStart, subjectType, subjectId, kpi])
+  @@index([subjectId])
+  @@map("kpi_snapshots")
+}
+
 // Screenshot Attachments on Bugs (PRD 8.2.4 "Screenshot Attachments"). Images only
 // (PNG/JPG/WebP), max 3 per Bug, ≤5MB each — the binary lives in Vercel Blob Storage; only
 // the reference (url + pathname for deletion) is stored here. This is NOT the broader Phase 2

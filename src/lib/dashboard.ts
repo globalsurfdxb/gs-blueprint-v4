@@ -4,6 +4,8 @@ import { formatDate } from "@/lib/format";
 import type { CurrentUser } from "@/lib/auth";
 import { isAdmin } from "@/lib/permissions";
 import { daysOverdue, getLocalDateString } from "@/lib/timezone";
+import { isStuck, recentActivity } from "@/lib/stuck";
+import { HEALTH_SELECT, HEALTH_STATUSES, isProjectOnTrack } from "@/lib/project-health";
 import { secondsSince } from "@/lib/format";
 import type { Prisma } from "@/generated/prisma/client";
 
@@ -12,20 +14,6 @@ import type { Prisma } from "@/generated/prisma/client";
 // One role per user is enforced, so a viewer is either Admin or Cluster Head of exactly one
 // cluster — no multi-scope merging needed.
 
-// A task that hasn't moved out of these statuses in longer than this is flagged as a
-// bottleneck. Deliberately a display heuristic, not a stored field — cheap to tune later.
-export const BOTTLENECK_DAYS = 3;
-
-/**
- * Section 8.8 bottleneck ("stuck") rule — the single source of truth. A task counts as stuck
- * when it has sat in IN_PROGRESS or REVIEW without any update for longer than BOTTLENECK_DAYS.
- * The Dependency Tracker KPI band (8.13) reuses this so its "Stuck" figure can never drift from
- * the Admin/Cluster-Head dashboard's.
- */
-export function isBottleneck(status: string, updatedAt: Date, now: Date): boolean {
-  const cutoff = new Date(now.getTime() - BOTTLENECK_DAYS * 24 * 60 * 60 * 1000);
-  return (status === "IN_PROGRESS" || status === "REVIEW") && updatedAt < cutoff;
-}
 // Projects at or above this fraction of their Max Allocated Hours surface on the hours-risk
 // widget; above 1.0 they read as "exceeded" rather than "approaching".
 const HOURS_RISK_THRESHOLD = 0.8;
@@ -57,7 +45,8 @@ export type HoursRisk = {
   pct: number;
 };
 
-export type OnTrackRow = { label: string; onTrack: number; notOnTrack: number };
+/** `id` is the cluster's or pod's, whichever the rows are grouped by. */
+export type OnTrackRow = { id: string; label: string; onTrack: number; notOnTrack: number };
 
 export type RunningTimerRow = {
   taskId: string;
@@ -74,6 +63,8 @@ export type DashboardData = {
   bottlenecks: DashTask[];
   onTrack: OnTrackRow[];
   onTrackGrouping: "cluster" | "pod";
+  /** Projects page filters that narrow it to the projects counted here. */
+  onTrackFilter: { cluster?: string; team?: string };
   // PRD 8.8 summary widgets, scoped identically to the rest of the dashboard.
   activeCount: number;
   completedCount: number;
@@ -85,8 +76,6 @@ export type DashboardData = {
   projectsOnTrack: number;
   projectsNotOnTrack: number;
 };
-
-const ACTIVE_PROJECT_STATUSES = ["PLANNING", "ACTIVE", "PAUSED"] as const;
 
 /**
  * The viewer's dashboard scope — which tasks and projects the oversight dashboard covers. Shared with
@@ -160,7 +149,11 @@ export async function getDashboardData(user: CurrentUser): Promise<DashboardData
   // them here would double-count a deliverable against its own breakdown.
   const openTasks = await prisma.task.findMany({
     where: { ...taskScope, parentTaskId: null, status: { not: "COMPLETED" } },
-    include: { assignedTo: { select: { name: true, location: true } }, project: { select: { name: true, client: { select: { name: true } } } } },
+    include: {
+      assignedTo: { select: { name: true, location: true } },
+      project: { select: { name: true, client: { select: { name: true } } } },
+      ...recentActivity(now),
+    },
     orderBy: { dueDate: "asc" },
   });
 
@@ -188,7 +181,7 @@ export async function getDashboardData(user: CurrentUser): Promise<DashboardData
     // it isn't silently slipping, someone chose to park it.
     if (t.status !== "ON_HOLD" && d.daysLate !== null && d.daysLate > 0) overdueTasks.push(d);
     if (t.revisionCount >= 1) revisionTasks.push(d);
-    if (isBottleneck(t.status, t.updatedAt, now)) bottlenecks.push(d);
+    if (isStuck(t, now)) bottlenecks.push(d);
   }
   revisionTasks.sort((a, b) => b.revisionCount - a.revisionCount);
 
@@ -259,48 +252,34 @@ export async function getDashboardData(user: CurrentUser): Promise<DashboardData
   // while it's still active (confirmed v1 default). Grouped cluster-by-cluster for Admin,
   // pod-by-pod for a Cluster Head.
   const trackProjects = await prisma.project.findMany({
-    where: { ...projectScope, status: { in: [...ACTIVE_PROJECT_STATUSES] } },
+    where: { ...projectScope, status: { in: [...HEALTH_STATUSES] } },
     select: {
       id: true,
-      deadline: true,
-      cluster: { select: { name: true } },
+      ...HEALTH_SELECT,
+      cluster: { select: { id: true, name: true } },
       taskGroups: { select: { podId: true, clusterId: true, pod: { select: { name: true } } } },
-      tasks: {
-        where: { parentTaskId: null, status: { notIn: ["COMPLETED", "ON_HOLD"] } },
-        select: { dueDate: true, assignedTo: { select: { location: true } } },
-      },
     },
   });
 
-  const todayStr = getLocalDateString(FALLBACK_LOCATION, now);
-  const isProjectOnTrack = (p: (typeof trackProjects)[number]): boolean => {
-    if (p.deadline && p.deadline.toISOString().slice(0, 10) < todayStr) return false;
-    for (const t of p.tasks) {
-      const late = daysOverdue(t.dueDate, t.assignedTo?.location ?? FALLBACK_LOCATION, now);
-      if (late !== null && late > 0) return false;
-    }
-    return true;
-  };
-
   const onTrackGrouping: "cluster" | "pod" = admin ? "cluster" : "pod";
-  const buckets = new Map<string, { onTrack: number; notOnTrack: number }>();
-  const bump = (label: string, ok: boolean) => {
-    const b = buckets.get(label) ?? { onTrack: 0, notOnTrack: 0 };
+  const buckets = new Map<string, OnTrackRow>();
+  const bump = ({ id, name }: { id: string; name: string }, ok: boolean) => {
+    const b = buckets.get(id) ?? { id, label: name, onTrack: 0, notOnTrack: 0 };
     if (ok) b.onTrack += 1;
     else b.notOnTrack += 1;
-    buckets.set(label, b);
+    buckets.set(id, b);
   };
 
   // Distinct project tallies, counted once each regardless of how many pods a project spans.
   let projectsOnTrack = 0;
   let projectsNotOnTrack = 0;
   for (const p of trackProjects) {
-    if (isProjectOnTrack(p)) projectsOnTrack += 1;
+    if (isProjectOnTrack(p, now)) projectsOnTrack += 1;
     else projectsNotOnTrack += 1;
   }
 
   if (admin) {
-    for (const p of trackProjects) bump(p.cluster.name, isProjectOnTrack(p));
+    for (const p of trackProjects) bump(p.cluster, isProjectOnTrack(p, now));
   } else {
     // Pod-by-pod: a project counts under each of the viewer's in-scope pods it has a group
     // in — so a project spanning two of the Cluster Head's pods appears in both pod rows.
@@ -308,20 +287,14 @@ export async function getDashboardData(user: CurrentUser): Promise<DashboardData
       where: { clusterId: scopeClusterId, ...(restriction ? { id: { in: restriction } } : {}) },
       select: { id: true, name: true },
     });
-    const inScopePodIds = new Set(podNames.map((p) => p.id));
-    for (const pod of podNames) buckets.set(pod.name, { onTrack: 0, notOnTrack: 0 });
+    for (const pod of podNames) buckets.set(pod.id, { id: pod.id, label: pod.name, onTrack: 0, notOnTrack: 0 });
     for (const p of trackProjects) {
-      const ok = isProjectOnTrack(p);
-      const podsTouched = new Set(
-        p.taskGroups.filter((g) => g.podId && inScopePodIds.has(g.podId)).map((g) => g.pod!.name),
-      );
-      for (const podName of podsTouched) bump(podName, ok);
+      const ok = isProjectOnTrack(p, now);
+      for (const pod of podNames) if (p.taskGroups.some((g) => g.podId === pod.id)) bump(pod, ok);
     }
   }
 
-  const onTrack: OnTrackRow[] = Array.from(buckets.entries())
-    .map(([label, v]) => ({ label, ...v }))
-    .sort((a, b) => a.label.localeCompare(b.label));
+  const onTrack = Array.from(buckets.values()).sort((a, b) => a.label.localeCompare(b.label));
 
   return {
     scopeLabel: admin ? "Agency-wide" : scopeRole?.cluster?.name ?? "Your cluster",
@@ -331,6 +304,7 @@ export async function getDashboardData(user: CurrentUser): Promise<DashboardData
     bottlenecks,
     onTrack,
     onTrackGrouping,
+    onTrackFilter: admin ? {} : !restriction ? { cluster: scopeClusterId } : restriction.length === 1 ? { team: restriction[0] } : {},
     activeCount,
     completedCount,
     dueTodayTasks,
