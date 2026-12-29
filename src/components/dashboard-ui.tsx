@@ -266,12 +266,15 @@ export function DashboardHero({
   pills,
   scopeLabel,
   action,
+  stats,
 }: {
   location: string;
   name: string;
   pills: React.ReactNode;
   scopeLabel: string;
   action: { href: string; label: string };
+  /** A row of plain counts along the bottom of the banner. */
+  stats?: { icon: TileIcon; label: string; value: number; href?: string }[];
 }) {
   const { greeting, dateLabel } = greetingFor(location);
   const firstName = name.split(" ")[0];
@@ -301,6 +304,37 @@ export function DashboardHero({
           </Link>
         </div>
       </div>
+      {stats && (
+        <ul className="relative mt-7 grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {stats.map((s) => {
+            const inner = (
+              <>
+                <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/10">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className="h-[18px] w-[18px]">
+                    {TILE_ICONS[s.icon]}
+                  </svg>
+                </span>
+                <span className="min-w-0">
+                  <span className="block font-heading text-2xl font-bold leading-none tracking-tight">{s.value}</span>
+                  <span className="mt-1 block text-xs text-white/70">{s.label}</span>
+                </span>
+              </>
+            );
+            const cls = "flex h-full items-center gap-3 rounded-xl bg-white/[0.06] p-3 ring-1 ring-white/10";
+            return (
+              <li key={s.label}>
+                {s.href ? (
+                  <Link href={s.href} className={`${cls} transition hover:bg-white/15`}>
+                    {inner}
+                  </Link>
+                ) : (
+                  <div className={cls}>{inner}</div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </section>
   );
 }

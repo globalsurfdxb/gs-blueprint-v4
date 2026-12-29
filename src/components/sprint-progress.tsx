@@ -2,10 +2,10 @@ import type { SprintCounts } from "@/lib/sprint-dashboard";
 
 /** The four progress statuses with their colours, shared by every progress bar in the app. */
 export const SEGMENTS = [
-  { key: "completed", label: "Done", bar: "bg-green-500", dot: "bg-green-500" },
-  { key: "review", label: "In review", bar: "bg-violet-500", dot: "bg-violet-500" },
-  { key: "inProgress", label: "In progress", bar: "bg-sky-500", dot: "bg-sky-500" },
-  { key: "notStarted", label: "To do", bar: "bg-gs-gray/30", dot: "bg-gs-gray/40" },
+  { key: "completed", label: "Done", bar: "bg-green-500", dot: "bg-green-500", ring: "text-green-500" },
+  { key: "review", label: "In review", bar: "bg-violet-500", dot: "bg-violet-500", ring: "text-violet-500" },
+  { key: "inProgress", label: "In progress", bar: "bg-sky-500", dot: "bg-sky-500", ring: "text-sky-500" },
+  { key: "notStarted", label: "To do", bar: "bg-gs-gray/30", dot: "bg-gs-gray/40", ring: "text-gs-gray/30" },
 ] as const;
 
 /** Wording for the four segments; the default reads as sprint/task work. */

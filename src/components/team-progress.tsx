@@ -1,62 +1,47 @@
 import Link from "next/link";
+import { Ring } from "@/components/dashboard-panels";
 import { EmptyState } from "@/components/dashboard-ui";
 import { SEGMENTS } from "@/components/sprint-progress";
 import type { TeamProgressData, TeamProgressRow } from "@/lib/team-progress";
 
-/** One team: completion as the headline number, a bar split by status, and the counts behind it. */
+/** One team: a ring split by status around the share done, and the counts behind it. */
 function TeamCard({ team }: { team: TeamProgressRow }) {
   return (
-    <li className="flex flex-col rounded-xl border border-gs-gray/15 p-4">
-      <div className="flex min-h-6 items-start justify-between gap-3">
-        <h3 className="text-sm font-semibold leading-6">{team.name}</h3>
-        {team.overdue > 0 && (
-          <Link
-            href={`/reports/overdue?team=${team.id}`}
-            title="All late tasks, including earlier months"
-            aria-label={`${team.overdue} overdue: ${team.name}`}
-            className="inline-flex shrink-0 items-center gap-1 rounded-full bg-gs-red/10 px-2.5 py-1 text-xs font-semibold tabular-nums text-gs-red transition-colors hover:bg-gs-red hover:text-white"
-          >
-            {`${team.overdue} overdue`}
-            <span aria-hidden>→</span>
-          </Link>
-        )}
-      </div>
-
-      {team.percent === null ? (
-        <p className="mt-3 text-sm text-gs-gray">No tasks due this month</p>
-      ) : (
-        <>
-          <p className="mt-3 flex items-baseline gap-2">
-            <span className="font-heading text-3xl font-bold tracking-tight">{`${team.percent}%`}</span>
-            <span className="text-sm text-gs-gray">{`${team.completed} of ${team.total} done`}</span>
+    <li className="flex flex-col rounded-2xl border border-gs-gray/15 p-4">
+      <div className="flex items-center gap-4">
+        <Ring size={84} parts={SEGMENTS.map((s) => ({ key: s.key, value: team[s.key], color: s.ring }))}>
+          <span className={`font-heading text-lg font-bold tracking-tight ${team.percent === null ? "text-gs-gray" : ""}`}>
+            {team.percent === null ? "—" : `${team.percent}%`}
+          </span>
+        </Ring>
+        <div className="min-w-0">
+          <h3 className="truncate text-sm font-semibold" title={team.name}>{team.name}</h3>
+          <p className="mt-0.5 text-sm text-gs-gray">
+            {team.percent === null ? "None due this month" : `${team.completed} of ${team.total} done`}
           </p>
-          <div
-            role="progressbar"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={team.percent}
-            aria-label={`${team.name} progress`}
-            className="mt-3 flex h-2 gap-0.5 overflow-hidden rounded-full"
-          >
-            {SEGMENTS.filter((s) => team[s.key] > 0).map((s) => (
-              <span
-                key={s.key}
-                title={`${s.label}: ${team[s.key]} of ${team.total}`}
-                className={`h-full min-w-1 ${s.bar}`}
-                style={{ flexGrow: team[s.key], flexBasis: 0 }}
-              />
-            ))}
-          </div>
-          <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-gs-gray">
-            {SEGMENTS.filter((s) => team[s.key] > 0).map((s) => (
-              <li key={s.key} className="inline-flex items-center gap-1.5">
-                <span aria-hidden className={`h-2 w-2 rounded-full ${s.dot}`} />
-                <span className="font-semibold tabular-nums text-gs-black">{team[s.key]}</span>
-                {s.label}
-              </li>
-            ))}
-          </ul>
-        </>
+          {team.overdue > 0 && (
+            <Link
+              href={`/reports/overdue?team=${team.id}`}
+              title="All late tasks, including earlier months"
+              aria-label={`${team.overdue} overdue: ${team.name}`}
+              className="mt-2 inline-flex items-center gap-1 rounded-full bg-gs-red/10 px-2.5 py-1 text-xs font-semibold text-gs-red transition-colors hover:bg-gs-red hover:text-white"
+            >
+              {`${team.overdue} overdue`}
+              <span aria-hidden>→</span>
+            </Link>
+          )}
+        </div>
+      </div>
+      {team.percent !== null && (
+        <ul className="mt-4 flex flex-wrap gap-x-4 gap-y-1 border-t border-gs-gray/10 pt-3 text-xs text-gs-gray">
+          {SEGMENTS.filter((s) => team[s.key] > 0).map((s) => (
+            <li key={s.key} className="inline-flex items-center gap-1.5">
+              <span aria-hidden className={`h-2 w-2 rounded-full ${s.dot}`} />
+              <span className="font-semibold text-gs-black">{team[s.key]}</span>
+              {s.label}
+            </li>
+          ))}
+        </ul>
       )}
     </li>
   );
@@ -85,7 +70,7 @@ export function TeamProgressSection({ data }: { data: TeamProgressData | null })
 
       {data.teams.length === 0 && <EmptyState text="No teams set up yet." />}
       {busy.length > 0 && (
-        <ul className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+        <ul className="mt-4 grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr))]">
           {busy.map((t) => (
             <TeamCard key={t.id} team={t} />
           ))}
