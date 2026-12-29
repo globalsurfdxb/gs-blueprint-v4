@@ -32,6 +32,12 @@ const PATHS: Record<string, React.ReactNode> = {
       <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />
     </>
   ),
+  "/kpis": (
+    <>
+      <path d="M3 17l6-6 4 4 8-8" />
+      <path d="M15 7h6v6" />
+    </>
+  ),
   "/search": (
     <>
       <circle cx="11" cy="11" r="7" />

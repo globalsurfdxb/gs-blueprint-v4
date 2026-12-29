@@ -11,7 +11,7 @@ import { runAction } from "@/lib/run-action";
 import { computeStatusOptions, explainBlockedMove } from "@/lib/task-status-flow";
 import {
   hasLoggedTime,
-  logBugStatusEvent,
+  logStatusEvent,
   revalidateTaskSurfaces,
   stopOpenTimers,
 } from "@/lib/task-activity";
@@ -56,7 +56,7 @@ async function startTaskCore(taskId: string): Promise<Done> {
   // Moving to In Progress only changes the status. The timer is the assignee's own choice: they start it
   // from the task page when they actually begin (it is still required before submitting for review).
   await prisma.task.update({ where: { id: taskId }, data: { status: "IN_PROGRESS" } });
-  await logBugStatusEvent(task, "IN_PROGRESS", user.id);
+  await logStatusEvent(task, "IN_PROGRESS", user.id);
   revalidateTaskSurfaces(project.id, taskId);
   return { ok: true };
 }
@@ -73,7 +73,7 @@ async function submitForReviewCore(taskId: string): Promise<Done> {
   }
 
   await prisma.task.update({ where: { id: taskId }, data: { status: "REVIEW" } });
-  await logBugStatusEvent(task, "REVIEW", user.id);
+  await logStatusEvent(task, "REVIEW", user.id);
   // The work is handed over, so the assignee's clock stops with it.
   if (task.assignedToId) await stopOpenTimers(taskId, new Date(), task.assignedToId);
 
@@ -110,7 +110,7 @@ async function approveTaskCore(taskId: string): Promise<Done> {
     where: { id: taskId },
     data: { status: "COMPLETED", completedAt },
   });
-  await logBugStatusEvent(task, "COMPLETED", user.id);
+  await logStatusEvent(task, "COMPLETED", user.id);
 
   // A Completed task can't keep accruing time — auto-stop any timer still running on it.
   await stopOpenTimers(taskId, completedAt);
@@ -151,7 +151,7 @@ async function sendToRevisionCore(taskId: string): Promise<Done> {
   });
   // For a Bug this is the "Reopened" moment — logged as REVISION even though the task then
   // rests in In Progress (the Reopen Count captures the tally).
-  await logBugStatusEvent(task, "REVISION", user.id);
+  await logStatusEvent(task, "REVISION", user.id);
 
   if (group) {
     await notifyUsers(await withCoLeads([group], user.id), {
@@ -181,7 +181,7 @@ async function putTaskOnHoldCore(taskId: string): Promise<Done> {
     where: { id: taskId },
     data: { status: "ON_HOLD", onHoldFromStatus: task.status },
   });
-  await logBugStatusEvent(task, "ON_HOLD", user.id);
+  await logStatusEvent(task, "ON_HOLD", user.id);
 
   // On Hold is a deliberate pause — a paused task shouldn't keep the clock running.
   await stopOpenTimers(taskId, new Date());
@@ -201,7 +201,7 @@ async function resumeTaskFromHoldCore(taskId: string): Promise<Done> {
     where: { id: taskId },
     data: { status: task.onHoldFromStatus, onHoldFromStatus: null },
   });
-  await logBugStatusEvent(task, task.onHoldFromStatus, user.id);
+  await logStatusEvent(task, task.onHoldFromStatus, user.id);
   revalidateTaskSurfaces(project.id, taskId);
   return { ok: true };
 }

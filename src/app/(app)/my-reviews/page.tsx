@@ -4,6 +4,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { isLead, ledGroupsWhere, SOCIAL_MEDIA_POD_NAME, CONTENT_POD_NAME, DESIGN_POD_NAME } from "@/lib/permissions";
 import { formatDate } from "@/lib/format";
 import { prisma } from "@/lib/prisma";
+import { leadOpenTasksWhere } from "@/lib/lead-dashboard";
 import { addDays, daysOverdue, getLocalDateString } from "@/lib/timezone";
 import { PageHeader } from "@/components/page-header";
 import { AutoFilterForm } from "@/components/auto-filter-form";
@@ -28,6 +29,7 @@ function calendarPostKey(t: { id: string; pairedContentTaskId: string | null }) 
 // Completed list so finished work doesn't vanish from a Lead's views (QA F-04).
 const VIEWS = {
   action: "Needs my action",
+  open: "All open tasks",
   unassigned: "Unassigned",
   overdue: "Overdue",
   flagged: "Revision-flagged (2+ revisions)",
@@ -110,6 +112,9 @@ export default async function MyReviewsPage({
       { OR: [{ status: "REVIEW" }, { assignedToId: null, status: { not: "COMPLETED" } }] },
       { dueDate: "asc" },
     );
+  } else if (view === "open") {
+    // Exactly the tasks behind the dashboard's Team Workload bars, which open this view for one person.
+    tasks = await prisma.task.findMany({ where: await leadOpenTasksWhere(user), include: taskInclude, orderBy: { dueDate: "asc" } });
   } else if (view === "completed") {
     const since = new Date(now.getTime() - COMPLETED_WINDOW_DAYS * 24 * 60 * 60 * 1000);
     tasks = await loadTasks(

@@ -25,7 +25,8 @@ export type TeamProgressRow = {
   overdue: number;
 };
 
-export type TeamProgressData = { monthLabel: string; teams: TeamProgressRow[] };
+/** `from` and `to` are the month's first and last day (YYYY-MM-DD), for links to its tasks. */
+export type TeamProgressData = { monthLabel: string; from: string; to: string; teams: TeamProgressRow[] };
 
 /**
  * Team Progress on the dashboard: how far each team (pod) is through the tasks due this month. Only for the Super Admin
@@ -102,5 +103,11 @@ export async function getTeamProgress(user: CurrentUser): Promise<TeamProgressDa
     .sort((a, b) => b.overdue - a.overdue || (a.percent ?? 101) - (b.percent ?? 101) || a.name.localeCompare(b.name));
   if (noTeam.total > 0 || noTeam.overdue > 0) teams.push(withPercent(noTeam));
 
-  return { monthLabel: `${MONTH_NAMES[month - 1]} ${year}`, teams };
+  const day = (d: Date) => d.toISOString().slice(0, 10);
+  return {
+    monthLabel: `${MONTH_NAMES[month - 1]} ${year}`,
+    from: day(monthStart),
+    to: day(new Date(nextMonth.getTime() - 24 * 60 * 60 * 1000)),
+    teams,
+  };
 }

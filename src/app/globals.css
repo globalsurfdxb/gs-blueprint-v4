@@ -11,6 +11,13 @@
   --gs-light: #f4f5f8;
   /* App sidebar — near-black, a touch warmer than pure black so the red mark and white text sit softly. */
   --gs-sidebar: #17181c;
+  /* KPI charts: on-time delivery (also single-series bars) and first-pass approval. Checked for colour blindness as a pair. */
+  --kpi-1: #257de0;
+  --kpi-2: #00b894;
+  /* KPI people: level with or better than the comparison figure, behind it, and open problems. The first two are checked as a pair. */
+  --kpi-ahead: #1d67bd;
+  --kpi-behind: #d97a06;
+  --kpi-problem: #c93125;
 }
 
 @theme inline {
@@ -21,6 +28,11 @@
   --color-gs-gray: var(--gs-gray);
   --color-gs-light: var(--gs-light);
   --color-gs-sidebar: var(--gs-sidebar);
+  --color-kpi-1: var(--kpi-1);
+  --color-kpi-2: var(--kpi-2);
+  --color-kpi-ahead: var(--kpi-ahead);
+  --color-kpi-behind: var(--kpi-behind);
+  --color-kpi-problem: var(--kpi-problem);
 
   /* Modern surface scale — softer, larger corners and layered, low-contrast shadows. Overriding the
      theme tokens re-skins every rounded and shadow utility already used across the app. */

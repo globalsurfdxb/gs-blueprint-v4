@@ -5,6 +5,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { canCreateProject, canManageProjectTeam, canViewProject, hidesCompletedProjects, isAdmin } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { formatDate } from "@/lib/format";
+import { projectHealth } from "@/lib/project-health";
 import { deleteProject, unarchiveProject } from "@/lib/actions/projects";
 import { ProjectStatusChip, projectStatusLabel } from "@/components/status-chip";
 import { PageHeader } from "@/components/page-header";
@@ -28,6 +29,8 @@ export default async function ProjectsPage({
     client?: string;
     service?: string;
     cluster?: string;
+    team?: string;
+    health?: string;
     deadline?: string;
     sort?: string;
     page?: string;
@@ -55,7 +58,7 @@ export default async function ProjectsPage({
       client: true,
       serviceType: true,
       cluster: true,
-      taskGroups: { include: { lead: true } },
+      taskGroups: { include: { lead: true, pod: { select: { id: true, name: true } } } },
     },
     orderBy: { createdAt: "desc" },
   });
@@ -97,6 +100,14 @@ export default async function ProjectsPage({
   const serviceFilter = serviceOptions.some(([id]) => id === sp.service) ? (sp.service ?? "") : "";
   const clusterFilter = clusterOptions.some(([id]) => id === sp.cluster) ? (sp.cluster ?? "") : "";
 
+  const teamOptions = Array.from(
+    new Map(projects.flatMap((p) => p.taskGroups.flatMap((g) => (g.pod ? [[g.pod.id, g.pod.name] as const] : [])))).entries(),
+  ).sort((a, b) => a[1].localeCompare(b[1]));
+  const teamFilter = teamOptions.some(([id]) => id === sp.team) ? (sp.team ?? "") : "";
+  // On track or not, as on the dashboard's Project health card. Planned, active and paused projects only.
+  const healthFilter = sp.health === "on" || sp.health === "off" ? sp.health : "";
+  const health = healthFilter ? await projectHealth(projects.map((p) => p.id), now) : null;
+
   const isOpen = (p: (typeof projects)[number]) => p.status !== "COMPLETED" && p.status !== "CANCELLED";
   const matchesDeadline = (p: (typeof projects)[number]) => {
     if (!deadlineFilter) return true;
@@ -114,6 +125,8 @@ export default async function ProjectsPage({
         (!clientFilter || p.client.id === clientFilter) &&
         (!serviceFilter || p.serviceType.id === serviceFilter) &&
         (!clusterFilter || p.cluster.id === clusterFilter) &&
+        (!teamFilter || p.taskGroups.some((g) => g.podId === teamFilter)) &&
+        (!health || health.get(p.id) === (healthFilter === "on")) &&
         matchesDeadline(p) &&
         (!needle ||
           p.name.toLowerCase().includes(needle) ||
@@ -147,6 +160,8 @@ export default async function ProjectsPage({
     if (clientFilter) params.set("client", clientFilter);
     if (serviceFilter) params.set("service", serviceFilter);
     if (clusterFilter) params.set("cluster", clusterFilter);
+    if (teamFilter) params.set("team", teamFilter);
+    if (healthFilter) params.set("health", healthFilter);
     if (deadlineFilter) params.set("deadline", deadlineFilter);
     if (sort !== "newest") params.set("sort", sort);
     if (n > 1) params.set("page", String(n));
@@ -155,7 +170,7 @@ export default async function ProjectsPage({
   };
 
   const filtersActive =
-    !!statusFilter || !!q || !!clientFilter || !!serviceFilter || !!clusterFilter || !!deadlineFilter;
+    !!statusFilter || !!q || !!clientFilter || !!serviceFilter || !!clusterFilter || !!teamFilter || !!healthFilter || !!deadlineFilter;
   const clearHref = showArchived ? "/projects?archived=1" : "/projects";
 
   return (
@@ -276,6 +291,27 @@ export default async function ProjectsPage({
             </Select>
           </div>
         )}
+
+        {teamOptions.length > 1 && (
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <label htmlFor="team" className="text-[11px] font-semibold uppercase tracking-wider text-gs-gray">Team</label>
+            <Select id="team" name="team" defaultValue={teamFilter} className="field field-sm w-full">
+              <option value="">All teams</option>
+              {teamOptions.map(([id, name]) => (
+                <option key={id} value={id}>{name}</option>
+              ))}
+            </Select>
+          </div>
+        )}
+
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <label htmlFor="health" className="text-[11px] font-semibold uppercase tracking-wider text-gs-gray">Health</label>
+          <Select id="health" name="health" defaultValue={healthFilter} className="field field-sm w-full">
+            <option value="">Any health</option>
+            <option value="on">On track</option>
+            <option value="off">Not on track</option>
+          </Select>
+        </div>
 
         <div className="flex min-w-0 flex-col gap-1.5">
           <label htmlFor="deadline" className="text-[11px] font-semibold uppercase tracking-wider text-gs-gray">Deadline</label>

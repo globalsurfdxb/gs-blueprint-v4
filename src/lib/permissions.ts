@@ -124,6 +124,12 @@ export function canViewHoursReport(user: CurrentUser) {
   return isAdmin(user) || hasPermission(user, PERMISSION.VIEW_HOURS_REPORT);
 }
 
+/** KPIs: Admin and Manager, plus anyone holding "View KPIs", which no role has by default. If it is turned on for a role,
+ * Contributors see their own figures, Leads their teams' and Cluster Heads their cluster's (scoped in lib/kpi/view.ts). */
+export function canViewKpis(user: CurrentUser) {
+  return isAdmin(user) || hasPermission(user, PERMISSION.VIEW_KPIS);
+}
+
 /** Cross-project search & filters (PRD 8.10) is an oversight capability — the same roles
  * that span many projects. Leads and Contributors work from My Tasks / My Reviews, whose
  * lists are already scoped to them, so they don't get the global search surface in v1. */

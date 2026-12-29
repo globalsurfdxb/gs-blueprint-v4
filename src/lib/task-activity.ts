@@ -5,11 +5,11 @@ import type { TaskStatus } from "@/generated/prisma/client";
 import type { CurrentUser } from "@/lib/auth";
 
 // Shared building blocks for the task-status and timer actions: one place for "what counts as
-// work having started", timer start/stop, the bug-only status log, and cache invalidation.
+// work having started", timer start/stop, the status log, and cache invalidation.
 
-/** Bug-scoped status-change log (PRD 8.2.4 §4): one row per transition, BUG tasks only. */
-export async function logBugStatusEvent(task: { id: string; taskType: string }, status: TaskStatus, userId: string) {
-  if (task.taskType !== "BUG") return;
+/** Status-change log: one row per transition, for every task. Began as bugs only (PRD 8.2.4 §4), and only bugs show it on
+ * their page; for other tasks it is the history that review-time KPIs need, which can't be rebuilt afterwards. */
+export async function logStatusEvent(task: { id: string }, status: TaskStatus, userId: string) {
   await prisma.taskStatusEvent.create({ data: { taskId: task.id, status, changedById: userId } });
 }
 

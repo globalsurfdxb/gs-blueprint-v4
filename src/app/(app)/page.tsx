@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { getDashboardData, type DashboardData, type DashTask } from "@/lib/dashboard";
 import { getLeadDashboardData, type LeadDashboardData } from "@/lib/lead-dashboard";
 import { getSprintProgressData, type SprintProgressData } from "@/lib/sprint-dashboard";
-import { canViewDashboard, hasPersonalTaskList, isLead } from "@/lib/permissions";
+import { canViewDashboard, hasPersonalTaskList, isAdmin, isLead, isSuperAdmin } from "@/lib/permissions";
 import { formatDuration } from "@/lib/format";
 import { PageHeader } from "@/components/page-header";
 import { statusLabel } from "@/lib/bug";
@@ -16,6 +16,7 @@ import {
   AttentionTile,
   Avatar,
   Chip,
+  LegendItem,
   lateBadge,
   revisionBadge,
   Ring,
@@ -28,6 +29,9 @@ import { getUrgentRequestsForLead, getUrgentTasks, type UrgentTask } from "@/lib
 import { UrgentTaskTable } from "@/components/urgent-task-table";
 import { getTeamProgress } from "@/lib/team-progress";
 import { TeamProgressSection } from "@/components/team-progress";
+import { getAgencyKpis } from "@/lib/kpi/view";
+import { KpiSummarySection } from "@/components/kpi-summary";
+import { getLocalDateString } from "@/lib/timezone";
 
 
 // Two columns on wide screens; a card left alone on the last row takes the full width.
@@ -40,6 +44,12 @@ function ProjectHealth({ data }: { data: DashboardData }) {
   const total = data.projectsOnTrack + data.projectsNotOnTrack;
   const rows = data.onTrack.filter((r) => r.onTrack + r.notOnTrack > 0);
   const quiet = data.onTrack.filter((r) => r.onTrack + r.notOnTrack === 0);
+  // The Projects page with the same projects: all of them, or one row's.
+  const href = (health: "on" | "off", row?: string) => {
+    const q = new URLSearchParams({ health, ...data.onTrackFilter });
+    if (row) q.set(data.onTrackGrouping === "cluster" ? "cluster" : "team", row);
+    return `/projects?${q}`;
+  };
   return (
     <SectionCard id="on-track" title="Project health">
       {total === 0 ? (
@@ -49,8 +59,8 @@ function ProjectHealth({ data }: { data: DashboardData }) {
           <Ring
             size={136}
             parts={[
-              { key: "on", value: data.projectsOnTrack, color: "text-green-500" },
-              { key: "off", value: data.projectsNotOnTrack, color: "text-gs-red" },
+              { key: "on", value: data.projectsOnTrack, color: "text-green-500", label: "On track", href: href("on") },
+              { key: "off", value: data.projectsNotOnTrack, color: "text-gs-red", label: "Not on track", href: href("off") },
             ]}
           >
             <span className="font-heading text-2xl font-bold tracking-tight">{`${Math.round((data.projectsOnTrack / total) * 100)}%`}</span>
@@ -58,27 +68,25 @@ function ProjectHealth({ data }: { data: DashboardData }) {
           </Ring>
           <div className="min-w-0 flex-1 basis-56">
             <ul className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-gs-gray">
-              <li className="inline-flex items-center gap-1.5">
-                <span aria-hidden className="h-2 w-2 rounded-full bg-green-500" />
-                <span className="font-semibold text-gs-black">{data.projectsOnTrack}</span>
-                On track
-              </li>
-              <li className="inline-flex items-center gap-1.5">
-                <span aria-hidden className="h-2 w-2 rounded-full bg-gs-red" />
-                <span className="font-semibold text-gs-black">{data.projectsNotOnTrack}</span>
-                Not on track
-              </li>
+              <LegendItem dot="bg-green-500" value={data.projectsOnTrack} label="On track" href={href("on")} />
+              <LegendItem dot="bg-gs-red" value={data.projectsNotOnTrack} label="Not on track" href={href("off")} />
             </ul>
             <ul className="mt-4 flex flex-col gap-4">
               {rows.map((r) => (
-                <li key={r.label}>
+                <li key={r.id}>
                   <div className="flex items-baseline justify-between gap-3 text-sm">
                     <span className="truncate font-medium">{r.label}</span>
                     <span className="shrink-0 text-xs text-gs-gray">{`${r.onTrack} of ${r.onTrack + r.notOnTrack} on track`}</span>
                   </div>
-                  <div aria-hidden className="mt-1.5 flex h-2 gap-0.5 overflow-hidden rounded-full">
-                    {r.onTrack > 0 && <span className="bg-green-500" style={{ flex: r.onTrack }} />}
-                    {r.notOnTrack > 0 && <span className="bg-gs-red" style={{ flex: r.notOnTrack }} />}
+                  <div className="flex gap-0.5">
+                    {([["on", r.onTrack, "On track", "bg-green-500"], ["off", r.notOnTrack, "Not on track", "bg-gs-red"]] as const).map(
+                      ([health, n, label, color]) =>
+                        n > 0 && (
+                          <Link key={health} href={href(health, r.id)} title={`${label}: ${n}`} aria-label={`${r.label}, ${label.toLowerCase()}: ${n}`} className="group py-1.5" style={{ flex: n }}>
+                            <span className={`block h-2 rounded-full transition group-hover:brightness-90 ${color}`} />
+                          </Link>
+                        ),
+                    )}
                   </div>
                 </li>
               ))}
@@ -115,7 +123,11 @@ function SprintPanel({ sprints }: { sprints: SprintProgressData["sprints"] }) {
                 <Chip tone={s.status === "ACTIVE" ? "ok" : "neutral"}>{s.status === "ACTIVE" ? "Active" : "Planned"}</Chip>
               </div>
             </div>
-            <div className="mt-3 flex items-center gap-3">
+            <Link
+              href={`/projects/${s.projectId}?tab=sprints&sprint=${s.id}`}
+              aria-label={`${s.name}: ${s.completedTasks} of ${s.totalTasks} done`}
+              className="mt-1.5 flex items-center gap-3 rounded-lg py-1.5"
+            >
               <div aria-hidden className="h-2 flex-1 overflow-hidden rounded-full bg-gs-gray/15">
                 <div className="h-full rounded-full bg-green-500" style={{ width: `${s.completionPct}%` }} />
               </div>
@@ -123,7 +135,7 @@ function SprintPanel({ sprints }: { sprints: SprintProgressData["sprints"] }) {
                 <span className="mr-1.5 text-sm font-semibold text-gs-black">{`${s.completionPct}%`}</span>
                 {`${s.completedTasks} of ${s.totalTasks} done`}
               </span>
-            </div>
+            </Link>
           </li>
         ))}
       </ul>
@@ -138,7 +150,7 @@ function SprintWorkload({ workload }: { workload: SprintProgressData["workload"]
         emptyText="No one has active-sprint work in scope."
         people={workload.map((m) => {
           const logged = m.loggedSeconds > 0 ? `${formatDuration(m.loggedSeconds)} logged` : "No time logged";
-          return { id: m.userId, name: m.name, open: m.openTasks, note: logged, idleNote: logged };
+          return { id: m.userId, name: m.name, open: m.openTasks, note: logged, idleNote: logged, href: `/search?assignedToId=${m.userId}&sprint=active&status=OPEN&level=main` };
         })}
       />
     </SectionCard>
@@ -239,6 +251,7 @@ function LeadDashboard({
               id: m.id,
               name: m.name,
               open: m.open,
+              href: `/my-reviews?view=open&assignee=${m.id}`,
               note: (
                 <>
                   {m.inProgress > 0 && `${m.inProgress} in progress`}
@@ -309,13 +322,15 @@ export default async function DashboardPage() {
     redirect(trackerCount > 0 ? "/dependencies" : hasPersonalTaskList(user) ? "/my-tasks" : "/projects");
   }
 
-  const [data, urgentTasks, sprintProgress, bugData, teamProgress] = await Promise.all([
+  const [data, urgentTasks, sprintProgress, bugData, teamProgress, kpis] = await Promise.all([
     getDashboardData(user),
     // A Lead who was also given the Dashboard lands here: they keep their urgent-requests card.
     isLead(user) ? getUrgentRequestsForLead(user) : getUrgentTasks(user),
     getSprintProgressData(user),
     getBugDashboardData(user),
     getTeamProgress(user),
+    // Managers only: a Super Admin opens the KPIs from the sidebar.
+    isAdmin(user) && !isSuperAdmin(user) ? getAgencyKpis() : null,
   ]);
 
   const overdueN = data.overdueTasks.length;
@@ -323,6 +338,8 @@ export default async function DashboardPage() {
   const urgentN = urgentTasks?.length ?? 0;
   // Team Progress already breaks overdue tasks down by team, so whoever sees it gets the report instead of a second list.
   const overdueHref = teamProgress ? "/reports/overdue" : "#overdue-tasks";
+  // Search covers the same tasks as the dashboard for a Super Admin or Manager; a cluster's two scopes differ slightly.
+  const allTasks = (status: string) => (isAdmin(user) ? `/search?status=${status}&level=main` : undefined);
   const allClear = urgentN === 0 && overdueN === 0 && dueTodayN === 0;
 
   return (
@@ -333,8 +350,8 @@ export default async function DashboardPage() {
         scopeLabel={data.scopeLabel}
         action={{ href: "/projects", label: "View projects" }}
         stats={[
-          { icon: "list", label: "Active tasks", value: data.activeCount },
-          { icon: "check", label: "Completed tasks", value: data.completedCount },
+          { icon: "list", label: "Active tasks", value: data.activeCount, href: allTasks("OPEN") },
+          { icon: "check", label: "Completed tasks", value: data.completedCount, href: allTasks("COMPLETED") },
           { icon: "calendar", label: "Due today", value: dueTodayN, href: dueTodayN > 0 ? "#due-today" : undefined },
           { icon: "timer", label: "Running timers", value: data.runningTimers.length, href: data.runningTimers.length > 0 ? "#running-timers" : "/reports/time-logs" },
         ]}
@@ -373,6 +390,8 @@ export default async function DashboardPage() {
       </section>
 
       <UrgentSection tasks={urgentTasks} forLead={isLead(user)} />
+
+      <KpiSummarySection data={kpis} today={getLocalDateString(user.location, new Date())} />
 
       <TeamProgressSection data={teamProgress} />
 
@@ -432,9 +451,9 @@ export default async function DashboardPage() {
                       </p>
                     </div>
                   </div>
-                  <div aria-hidden className={`mt-2 h-2 overflow-hidden rounded-full ${p.pct > 1 ? "bg-gs-red/15" : "bg-amber-500/20"}`}>
+                  <Link href={`/projects/${p.projectId}`} tabIndex={-1} aria-hidden className={`mt-2 block outline-none h-2 overflow-hidden rounded-full ${p.pct > 1 ? "bg-gs-red/15" : "bg-amber-500/20"}`}>
                     <div className={`h-full rounded-full ${p.pct > 1 ? "bg-gs-red" : "bg-amber-500"}`} style={{ width: `${Math.min(100, p.pct * 100)}%` }} />
-                  </div>
+                  </Link>
                 </li>
               ))}
             </ul>
