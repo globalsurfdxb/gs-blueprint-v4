@@ -1,7 +1,7 @@
 import "server-only";
 import type { CurrentUser } from "@/lib/auth";
 import type { Task } from "@/generated/prisma/client";
-import { canAdvanceTask, canRecordBugVerdict } from "@/lib/permissions";
+import { canAdvanceTask, canRecordBugVerdict, coversPerson } from "@/lib/permissions";
 import { statusLabel } from "@/lib/bug";
 
 // The status options a particular person may actually pick for a particular task. The old drawer
@@ -41,6 +41,7 @@ export function computeStatusOptions(args: {
   const label = (s: string) => statusLabel(s, task.taskType);
   const isBug = task.taskType === "BUG";
   const isAssignee = user.id === task.assignedToId;
+  const actsAsAssignee = coversPerson(user, task.assignedToId, task.projectId); // the assignee, or that Lead's co-Lead
   const canAdvance = canAdvanceTask(user, task);
   const verdictGroup = group ? { ...group, bugTrackingEnabled: group.pod?.bugTrackingEnabled } : null;
   const canVerdict = canRecordBugVerdict(user, verdictGroup, task) || args.extraReviewer === true;
@@ -54,12 +55,16 @@ export function computeStatusOptions(args: {
     });
   }
   if (task.status === "IN_PROGRESS" && canAdvance) {
-    const blocked = isAssignee && !hasLoggedTime;
+    const blocked = actsAsAssignee && !hasLoggedTime;
     options.push({
       value: "REVIEW",
       label: label("REVIEW"),
       disabled: blocked,
-      hint: blocked ? "Log some time first (start the timer)" : undefined,
+      hint: !blocked
+        ? undefined
+        : isAssignee
+          ? "Log some time first (start the timer)"
+          : "The person it is assigned to must log some time first",
     });
   }
   if (task.status === "REVIEW" && canVerdict) {

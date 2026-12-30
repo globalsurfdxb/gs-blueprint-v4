@@ -2,6 +2,7 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import type { CurrentUser } from "@/lib/auth";
 import { getBugAccess } from "@/lib/bug-access";
+import { isOwnTask } from "@/lib/permissions";
 import { bugCountsOf, bugSprintTiming } from "@/lib/bug-sprints";
 import { daysOverdue } from "@/lib/timezone";
 import { formatDate } from "@/lib/format";
@@ -91,8 +92,7 @@ export async function getBugDashboardData(user: CurrentUser): Promise<BugDashboa
   const bugs = loaded.filter(
     (b) =>
       (b.groupId !== null && access.fullViewGroupIds.has(b.groupId)) ||
-      b.assignedToId === user.id ||
-      b.createdById === user.id,
+      isOwnTask(user, b),
   );
   const stillOpen = bugs.filter((b) => b.status !== "COMPLETED");
 

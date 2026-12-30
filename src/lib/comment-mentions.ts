@@ -6,7 +6,7 @@ import {
   canViewTaskDirectly,
   loadProjectAccessFacts,
   type ProjectAccessFacts,
-  type ProjectWithGroups,
+  type ProjectWithPods,
 } from "@/lib/permissions";
 import { roleLabel } from "@/lib/user-roles";
 import { mapMentionTokens, mentionedIds, mentionToken, type MentionCandidate } from "@/lib/mention-format";
@@ -28,13 +28,13 @@ function describe(user: CurrentUser): string {
 }
 
 /** May this person be tagged on this task? See the rule above. */
-async function canBeMentioned(user: CurrentUser, project: ProjectWithGroups, task: Task, facts: ProjectAccessFacts) {
+async function canBeMentioned(user: CurrentUser, project: ProjectWithPods, task: Task, facts: ProjectAccessFacts) {
   if (await canViewTaskDirectly(user, project, task)) return true;
   return !user.restrictToOwnTasks && (await canViewProject(user, project, facts));
 }
 
 /** Everyone, other than `viewerId`, who can be tagged on this task, A–Z. */
-export async function mentionCandidates(project: ProjectWithGroups, task: Task, viewerId: string): Promise<MentionCandidate[]> {
+export async function mentionCandidates(project: ProjectWithPods, task: Task, viewerId: string): Promise<MentionCandidate[]> {
   const [users, facts] = await Promise.all([loadUsersForAccessChecks({ id: { not: viewerId } }), loadProjectAccessFacts(project.id)]);
   const allowed = await Promise.all(users.map(async (u) => ((await canBeMentioned(u, project, task, facts)) ? u : null)));
   return allowed
@@ -51,7 +51,7 @@ export async function mentionCandidates(project: ProjectWithGroups, task: Task, 
  */
 export async function resolveMentions(
   text: string,
-  project: ProjectWithGroups,
+  project: ProjectWithPods,
   task: Task,
   authorId: string,
 ): Promise<{ text: string; mentionedIds: string[] }> {

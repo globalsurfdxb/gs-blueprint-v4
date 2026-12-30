@@ -31,7 +31,9 @@ import {
   isCalendarPipelinePod,
   canSelfCreateInGroup,
   isLeadOfGroup,
+  isOwnTask,
   ownTeamWorksOn,
+  peopleCovered,
 } from "@/lib/permissions";
 import { isCompletionTrackedPod, computeGroupCompletion } from "@/lib/completion";
 import { CompletionSection } from "./completion-section";
@@ -412,8 +414,8 @@ export default async function ProjectDetailPage({
   // hidden beyond their own.
   const canCreateAnywhere = canCreateTaskInGroup(user, project);
   // Added to this project's team: sees its Sprints and Bugs even when their own pod isn't one of its groups.
-  const isTeamMember = !!(await prisma.projectMember.findUnique({
-    where: { projectId_userId: { projectId: project.id, userId: user.id } },
+  const isTeamMember = !!(await prisma.projectMember.findFirst({
+    where: { projectId: project.id, userId: { in: peopleCovered(user, project.id) } },
     select: { id: true },
   }));
   // ...but a Lead or Contributor in a pod sees the project's sprints that way only when their own team works on it
@@ -444,13 +446,13 @@ export default async function ProjectDetailPage({
       // their role (see canViewTask).
       const canSeeAllTasks =
         !user.restrictToOwnTasks && (canOverseeGroup(user, project, group) || isThisGroupsLead || isCalendarPipelineOversight);
-      const isOwnTask = (t: (typeof tasks)[number]) => t.assignedToId === user.id || t.createdById === user.id;
-      const hasOwnTask = tasks.some(isOwnTask);
+      const isMine = (t: (typeof tasks)[number]) => isOwnTask(user, t);
+      const hasOwnTask = tasks.some(isMine);
       // A Contributor may self-create in a group that belongs to their own pod (PRD 8.2).
       const canSelfCreateHere = canSelfCreateInGroup(user, group);
       const teamSeesGroup = isTeamMember && !!(group.pod?.sprintWorkflowEnabled || group.pod?.bugTrackingEnabled);
       const visible = canSeeAllTasks || hasOwnTask || canCreateAnywhere || canSelfCreateHere || teamSeesGroup;
-      const shownTasks = canSeeAllTasks ? tasks : tasks.filter(isOwnTask);
+      const shownTasks = canSeeAllTasks ? tasks : tasks.filter(isMine);
       return {
         group,
         visible,
@@ -501,7 +503,7 @@ export default async function ProjectDetailPage({
 
   const shownUngroupedTasks = isOversight
     ? ungroupedTasks
-    : ungroupedTasks.filter((t) => t.assignedToId === user.id || t.createdById === user.id);
+    : ungroupedTasks.filter((t) => isOwnTask(user, t));
 
   // Project Completion % (final build) — one card per attached Development/Design Task Group the
   // viewer may see: oversight roles see every qualifying discipline; a Lead sees only their own
@@ -554,7 +556,7 @@ export default async function ProjectDetailPage({
     .flatMap((c) => c.shownTasks.filter(notBug).map((t) => ({ t, groupName: c.group.name })))
     .filter(({ t }) => {
       if (t.status === "COMPLETED") return false;
-      if (!(canManageSprintsHere || t.assignedToId === user.id || t.createdById === user.id)) return false;
+      if (!(canManageSprintsHere || isOwnTask(user, t))) return false;
       const current = t.sprintId ? sprintById.get(t.sprintId) : null;
       return !current || current.status !== "COMPLETED";
     })

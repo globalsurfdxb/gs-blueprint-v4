@@ -7,7 +7,7 @@ import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/session";
 import { resolvePermissions } from "@/lib/access/roles";
 import { loadRoleGrants } from "@/lib/access/role-grants";
 import type { Prisma } from "@/generated/prisma/client";
-import { CO_LEAD_LINKS_INCLUDE, linkedGroupIds } from "@/lib/co-lead-links";
+import { CO_LEAD_LINKS_INCLUDE, linkedGroupIds, linkedLeadIds } from "@/lib/co-lead-links";
 
 export async function verifyCredentials(email: string, password: string) {
   const user = await prisma.user.findUnique({ where: { email } });
@@ -30,7 +30,7 @@ const ACCESS_INCLUDE = {
       customRole: { select: { name: true, permissions: { select: { permission: true } } } },
     },
   },
-  taskGroupsCoLed: { select: { groupId: true } },
+  taskGroupsCoLed: { select: { groupId: true, group: { select: { leadUserId: true, projectId: true } } } },
   ...CO_LEAD_LINKS_INCLUDE,
 } satisfies Prisma.UserInclude;
 type AccessUserRow = Prisma.UserGetPayload<{ include: typeof ACCESS_INCLUDE }>;
@@ -46,9 +46,25 @@ function toAccessUser(user: AccessUserRow, grants: Awaited<ReturnType<typeof loa
   // while they hold a Lead role: should their role change, their co-Lead places stop with it. Co-Lead links (Users &
   // Roles: co-lead every team another Lead leads) add that Lead's teams in this person's department.
   const { taskGroupsCoLed, coLeadLinks, ...row } = user;
-  const coLedGroupIds = user.roles.some((r) => r.role === "LEAD")
+  const holdsLeadRole = user.roles.some((r) => r.role === "LEAD");
+  const coLedGroupIds = holdsLeadRole
     ? [...new Set([...taskGroupsCoLed.map((c) => c.groupId), ...linkedGroupIds(user.roles, coLeadLinks)])]
     : [];
+
+  // The Leads this person co-leads with, whose own tasks (created by or assigned to that Lead, in any team) they handle
+  // as that Lead does: see coversPerson in permissions.ts. A co-Lead link covers every project (projectIds null); a
+  // per-project co-Lead place covers that project only. Empty for someone an Admin limited to their own tasks.
+  const coLeadOf: { leadUserId: string; projectIds: string[] | null }[] = [];
+  if (holdsLeadRole && !user.restrictToOwnTasks) {
+    const linked = linkedLeadIds(user.roles, coLeadLinks);
+    for (const leadUserId of linked) coLeadOf.push({ leadUserId, projectIds: null });
+    const perLead = new Map<string, string[]>();
+    for (const { group } of taskGroupsCoLed) {
+      if (group.leadUserId === user.id || linked.includes(group.leadUserId)) continue;
+      perLead.set(group.leadUserId, [...(perLead.get(group.leadUserId) ?? []), group.projectId]);
+    }
+    for (const [leadUserId, projectIds] of perLead) coLeadOf.push({ leadUserId, projectIds });
+  }
 
   // Empty restrictedPodIds means full-cluster access — the default for an unrestricted
   // Cluster Head (and meaningless for every other role, which is never pod-restricted).
@@ -57,6 +73,7 @@ function toAccessUser(user: AccessUserRow, grants: Awaited<ReturnType<typeof loa
     roles: user.roles.map((r) => ({ ...r, restrictedPodIds: r.restrictedPods.map((rp) => rp.podId) })),
     grantedPermissions,
     coLedGroupIds,
+    coLeadOf,
   };
 }
 

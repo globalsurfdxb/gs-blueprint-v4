@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
-import { isLead, ledGroupsWhere, SOCIAL_MEDIA_POD_NAME, CONTENT_POD_NAME, DESIGN_POD_NAME } from "@/lib/permissions";
+import { coveredBy, isLead, ledGroupsWhere, SOCIAL_MEDIA_POD_NAME, CONTENT_POD_NAME, DESIGN_POD_NAME } from "@/lib/permissions";
 import { formatDate } from "@/lib/format";
 import { prisma } from "@/lib/prisma";
 import { leadOpenTasksWhere } from "@/lib/lead-dashboard";
@@ -82,7 +82,7 @@ export default async function MyReviewsPage({
   // one-time notification. A missed notification left it invisible until someone happened
   // to open the project's Task Groups view, so it belongs in this queue too.
   // Also the standard tasks this person assigned to someone else (e.g. the Social Media Lead's task to the Content Lead):
-  // they review those too, wherever the assignee's group sits.
+  // they review those too, wherever the assignee's group sits. A co-Lead reviews the ones their Lead assigned as well.
   const baseWhere = {
     OR: [
       { group: ledGroupsWhere(user) },
@@ -94,13 +94,13 @@ export default async function MyReviewsPage({
         group: { pod: { name: { in: [CONTENT_POD_NAME, DESIGN_POD_NAME] } } },
         project: { taskGroups: { some: { ...ledGroupsWhere(user), pod: { name: SOCIAL_MEDIA_POD_NAME } } } },
       },
-      {
-        createdById: user.id,
-        assignedToId: { not: user.id },
+      ...coveredBy(user, "createdById").map((by) => ({
+        ...by,
+        assignedToId: { notIn: [...new Set([user.id, by.createdById])] },
         taskType: { not: "BUG" as const },
         publishDate: null,
         contentTypeId: null,
-      },
+      })),
     ],
     project: { status: { not: "COMPLETED" as const }, archivedAt: null },
   };

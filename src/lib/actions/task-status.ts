@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
-import { canAdvanceTask, canRecordBugVerdict, canToggleHoldTask, isSocialMediaProjectReviewer } from "@/lib/permissions";
+import { canAdvanceTask, canRecordBugVerdict, canToggleHoldTask, coversPerson, isSocialMediaProjectReviewer } from "@/lib/permissions";
 import { notifyUsers } from "@/lib/notifications";
 import { withCoLeads } from "@/lib/co-leads";
 import { notifyTaskCompleted } from "@/lib/task-completion-notify";
@@ -68,8 +68,12 @@ async function submitForReviewCore(taskId: string): Promise<Done> {
   if (!canAdvanceTask(user, task)) throw new Error("Only the person this task is assigned to can submit it for review.");
   if (task.status !== "IN_PROGRESS") throw new Error("Only a task that is In Progress can be submitted for review.");
   // Progress is tied to real activity (QA F-06): the assignee can't send untouched work to review.
-  if (user.id === task.assignedToId && !(await hasLoggedTime(taskId))) {
-    throw new Error("Start the timer and log some time on this task before submitting it for review.");
+  if (coversPerson(user, task.assignedToId, task.projectId) && !(await hasLoggedTime(taskId))) {
+    throw new Error(
+      user.id === task.assignedToId
+        ? "Start the timer and log some time on this task before submitting it for review."
+        : "The person this task is assigned to must log some time on it before it can be submitted for review.",
+    );
   }
 
   await prisma.task.update({ where: { id: taskId }, data: { status: "REVIEW" } });

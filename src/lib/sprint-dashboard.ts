@@ -7,6 +7,8 @@ import {
   getClusterHeadPodRestriction,
   canManageSprints,
   isLeadOfGroup,
+  coveredBy,
+  ownTaskWhere,
   ownTeamProjectWhere,
 } from "@/lib/permissions";
 import { isStuck, recentActivity } from "@/lib/stuck";
@@ -206,7 +208,7 @@ export async function getSprintProjectIds(user: CurrentUser): Promise<string[]> 
     }),
     prisma.task.findMany({
       where: {
-        assignedToId: user.id,
+        OR: coveredBy(user, "assignedToId"),
         group: { pod: { sprintWorkflowEnabled: true } },
         project: { archivedAt: null },
       },
@@ -214,7 +216,7 @@ export async function getSprintProjectIds(user: CurrentUser): Promise<string[]> 
       distinct: ["projectId"],
     }),
     // Projects they were added to as part of the project team (a pod member: only where their own team works).
-    prisma.projectMember.findMany({ where: { userId: user.id, project: ownTeamProjectWhere(user) }, select: { projectId: true } }),
+    prisma.projectMember.findMany({ where: { OR: coveredBy(user, "userId"), project: ownTeamProjectWhere(user) }, select: { projectId: true } }),
   ]);
   const ids = new Set(groups.filter((g) => groupInScope(user, g)).map((g) => g.project.id));
   for (const t of ownTasks) ids.add(t.projectId);
@@ -235,8 +237,8 @@ export type SprintCounts = {
 const EMPTY_COUNTS: SprintCounts = { notStarted: 0, inProgress: 0, review: 0, completed: 0, total: 0 };
 
 /** Per-sprint task counts by status. Subtasks are personal breakdowns, so they are not counted. With
- * `ownerId`, only that person's own tasks are counted. */
-export async function countSprintTasks(sprintIds: string[], ownerId?: string): Promise<Map<string, SprintCounts>> {
+ * `owner`, only that person's own tasks are counted. */
+export async function countSprintTasks(sprintIds: string[], owner?: CurrentUser): Promise<Map<string, SprintCounts>> {
   const out = new Map<string, SprintCounts>();
   if (sprintIds.length === 0) return out;
   const rows = await prisma.task.groupBy({
@@ -244,8 +246,8 @@ export async function countSprintTasks(sprintIds: string[], ownerId?: string): P
     where: {
       sprintId: { in: sprintIds },
       parentTaskId: null,
-      // Only the viewer's own tasks (assigned to or created by them) when `ownerId` is given.
-      ...(ownerId ? { OR: [{ assignedToId: ownerId }, { createdById: ownerId }] } : {}),
+      // Only the viewer's own tasks (assigned to or created by them, or a Lead they co-lead with) when `owner` is given.
+      ...(owner ? ownTaskWhere(owner) : {}),
     },
     _count: { _all: true },
   });
@@ -297,7 +299,7 @@ export async function getSprintList(projectIds: string[], user: CurrentUser): Pr
       select: { id: true, leadUserId: true, clusterId: true, podId: true, project: { select: { id: true, clusterId: true } } },
     }),
     prisma.projectMember.findMany({
-      where: { userId: user.id, projectId: { in: projectIds }, project: ownTeamProjectWhere(user) },
+      where: { OR: coveredBy(user, "userId"), projectId: { in: projectIds }, project: ownTeamProjectWhere(user) },
       select: { projectId: true },
     }),
   ]);
@@ -308,7 +310,7 @@ export async function getSprintList(projectIds: string[], user: CurrentUser): Pr
     ...memberships.map((m) => m.projectId),
   ]);
   const limitedIds = allSprints.filter((s) => !overseen.has(s.projectId)).map((s) => s.id);
-  const ownCounts = await countSprintTasks(limitedIds, user.id);
+  const ownCounts = await countSprintTasks(limitedIds, user);
   const sprints = allSprints.filter((s) => overseen.has(s.projectId) || (ownCounts.get(s.id)?.total ?? 0) > 0);
   const fullCounts = await countSprintTasks(sprints.filter((s) => overseen.has(s.projectId)).map((s) => s.id));
   const counts = new Map([...fullCounts, ...ownCounts]);

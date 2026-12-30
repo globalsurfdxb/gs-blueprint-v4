@@ -26,7 +26,7 @@ export async function updateContentBody(projectId: string, taskId: string, formD
 
   const task = await prisma.task.findUnique({
     where: { id: taskId },
-    select: { id: true, assignedToId: true, groupId: true },
+    select: { id: true, projectId: true, assignedToId: true, groupId: true },
   });
   if (!task) throw new Error("Task not found.");
 

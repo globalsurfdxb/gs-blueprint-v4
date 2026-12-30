@@ -4,7 +4,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { formatDate } from "@/lib/format";
 import { getBugAccess } from "@/lib/bug-access";
-import { canAssignAnyoneInGroup, canManageBugSprints } from "@/lib/permissions";
+import { canAssignAnyoneInGroup, canManageBugSprints, isOwnTask } from "@/lib/permissions";
 import { getGroupAssigneePool } from "@/lib/task-assignment";
 import { ENVIRONMENT_LABELS, SEVERITY_LABELS, statusLabel } from "@/lib/bug";
 import { daysOverdue } from "@/lib/timezone";
@@ -75,8 +75,7 @@ export default async function BugsPage({ searchParams }: { searchParams: Promise
   const all = loaded.filter(
     (b) =>
       (b.groupId !== null && access.fullViewGroupIds.has(b.groupId)) ||
-      b.assignedToId === user.id ||
-      b.createdById === user.id,
+      isOwnTask(user, b),
   );
 
   // Bug sprints of every project this person has bug access on — including ones with no bug in them yet.

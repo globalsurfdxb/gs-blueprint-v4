@@ -6,6 +6,7 @@ import type { CurrentUser } from "@/lib/auth";
 import type { Prisma } from "@/generated/prisma/client";
 import {
   canViewDashboard,
+  coveredBy,
   hidesCompletedProjects,
   isAdmin,
   isAnyAccountClientServices,
@@ -13,6 +14,7 @@ import {
   isLead,
   isSocialMediaLead,
   ledGroupsWhere,
+  ownTaskWhere,
   CONTENT_POD_NAME,
   DESIGN_POD_NAME,
   SOCIAL_MEDIA_POD_NAME,
@@ -50,7 +52,7 @@ const IS_URGENT: Prisma.TaskWhereInput = { OR: [{ priority: "URGENT" }, { isUrge
 
 /**
  * The open urgent tasks this person should see — never a task they couldn't open (see canViewTask):
- *  - their own: assigned to them, or created by them (they follow work they handed out);
+ *  - their own: assigned to them, or created by them (they follow work they handed out), and the same for a Lead they co-lead with;
  *  - a Lead's teams: every task in the groups they lead, plus a Social Media Lead's calendar urgent tasks
  *    (the same reach as the Lead dashboard);
  *  - an oversight viewer (Admin, Cluster Head, or Account/Client Services with the Dashboard): the dashboard's own
@@ -60,7 +62,7 @@ const IS_URGENT: Prisma.TaskWhereInput = { OR: [{ priority: "URGENT" }, { isUrge
  * (still urgent, just blocked).
  */
 export function urgentTaskWhere(user: CurrentUser): Prisma.TaskWhereInput {
-  const reach: Prisma.TaskWhereInput[] = [{ assignedToId: user.id }, { createdById: user.id }];
+  const reach: Prisma.TaskWhereInput[] = [ownTaskWhere(user)];
 
   if (!user.restrictToOwnTasks) {
     if (isLead(user)) {
@@ -128,7 +130,7 @@ export async function getUrgentRequestsForLead(user: CurrentUser): Promise<Urgen
   });
   if (leadsFlowTeam === 0) return null;
 
-  const reach: Prisma.TaskWhereInput[] = [{ assignedToId: user.id }];
+  const reach: Prisma.TaskWhereInput[] = [...coveredBy(user, "assignedToId")];
   if (!user.restrictToOwnTasks) {
     reach.push({ group: ledGroupsWhere(user) });
     // Only a Social Media Lead (by pod) can open the Content / Design tasks on their projects (canViewTask), so a co-Lead

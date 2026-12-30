@@ -29,6 +29,7 @@ export async function openTemplateTasksInGroup(groupId: string, db: Prisma.Trans
     where: { groupId, sourceTemplateId: { not: null }, status: { not: "COMPLETED" } },
     select: {
       id: true,
+      projectId: true,
       sourceTemplateId: true,
       parentTaskId: true,
       assignedToId: true,
