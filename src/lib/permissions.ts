@@ -24,6 +24,11 @@ export function hasPermission(user: CurrentUser, permission: PermissionKey) {
 export type ProjectWithGroups = Project & {
   taskGroups: { id: string; leadUserId: string; podId: string | null; pod?: { name: string } | null }[];
 };
+/** A project whose teams were loaded with their pod's name. The task access check needs it (the Social Media team's access
+ * to Content / Design tasks goes by pod name), so it is required there rather than silently failing without it. */
+export type ProjectWithPods = Project & {
+  taskGroups: { id: string; leadUserId: string; podId: string | null; pod: { name: string } | null }[];
+};
 export type TaskGroupRef = { id: string; leadUserId: string; podId?: string | null };
 
 function hasRole(user: CurrentUser, role: string, clusterId?: string, podId?: string) {
@@ -204,6 +209,42 @@ export function ledGroupsWhere(user: CurrentUser): Prisma.TaskGroupWhereInput {
   return user.coLedGroupIds.length > 0
     ? { OR: [{ leadUserId: user.id }, { id: { in: user.coLedGroupIds } }] }
     : { leadUserId: user.id };
+}
+
+// A co-Lead has the same rights as the Lead, also on the Lead's own tasks: the ones that Lead created or was given in any
+// team, on the projects CurrentUser.coLeadOf covers. So a check that a task is "mine" goes through these helpers, never a
+// bare `=== user.id`, unless it is truly about the person: who logged time, who wrote a comment, "assigned to me" labels.
+
+/** The people whose tasks this user handles as their own on this project: themselves, and the Leads they co-lead with. */
+export function peopleCovered(user: CurrentUser, projectId: string): string[] {
+  const leads = user.coLeadOf.filter((c) => c.projectIds === null || c.projectIds.includes(projectId)).map((c) => c.leadUserId);
+  return [user.id, ...leads];
+}
+
+/** Is `personId` this user, or a Lead they co-lead with on this project? */
+export function coversPerson(user: CurrentUser, personId: string | null, projectId: string) {
+  return personId !== null && peopleCovered(user, projectId).includes(personId);
+}
+
+/** A task this user (or a Lead they co-lead with) is assigned or created. */
+export function isOwnTask(user: CurrentUser, task: { assignedToId: string | null; createdById: string; projectId: string }) {
+  return coversPerson(user, task.assignedToId, task.projectId) || coversPerson(user, task.createdById, task.projectId);
+}
+
+/** The query twin of coversPerson: OR-conditions matching `key` to anyone this user covers, on the projects covered. */
+export function coveredBy<K extends string>(user: CurrentUser, key: K) {
+  type Condition = { [k in K]: string } & { projectId?: { in: string[] } };
+  return [
+    { [key]: user.id } as Condition,
+    ...user.coLeadOf.map(
+      (c) => ({ [key]: c.leadUserId, ...(c.projectIds ? { projectId: { in: c.projectIds } } : {}) }) as Condition,
+    ),
+  ];
+}
+
+/** The query twin of isOwnTask. */
+export function ownTaskWhere(user: CurrentUser): Prisma.TaskWhereInput {
+  return { OR: [...coveredBy(user, "assignedToId"), ...coveredBy(user, "createdById")] };
 }
 
 /** The pod a team member belongs to: the one on their Lead or Contributor role. Null for anyone without one (Admin,
@@ -489,16 +530,17 @@ export async function canViewProject(user: CurrentUser, project: ProjectWithGrou
 
   // A Lead or Contributor with no Task Group here can still see the project if it
   // contains a task assigned to them.
+  const people = peopleCovered(user, project.id);
   const ownTaskOnProject = facts
-    ? facts.assigneeIds.has(user.id)
-    : (await prisma.task.findFirst({ where: { projectId: project.id, assignedToId: user.id }, select: { id: true } })) !== null;
+    ? people.some((id) => facts.assigneeIds.has(id))
+    : (await prisma.task.findFirst({ where: { projectId: project.id, assignedToId: { in: people } }, select: { id: true } })) !== null;
   if (ownTaskOnProject) return true;
 
   // ...or if a Lead / Cluster Head / Admin added them to the project's team.
   const onProjectTeam = facts
-    ? facts.memberIds.has(user.id)
-    : (await prisma.projectMember.findUnique({
-        where: { projectId_userId: { projectId: project.id, userId: user.id } },
+    ? people.some((id) => facts.memberIds.has(id))
+    : (await prisma.projectMember.findFirst({
+        where: { projectId: project.id, userId: { in: people } },
         select: { id: true },
       })) !== null;
   if (onProjectTeam) return true;
@@ -513,12 +555,12 @@ export async function canViewProject(user: CurrentUser, project: ProjectWithGrou
  * task(s) assigned to them, never a groupmate's (v1.1 feedback, generalized to groups).
  * The task's creator can also always see it — otherwise a Lead who creates a task
  * directly in a different team's group (cross-team task creation) would lose track of
- * their own hand-off the moment it's assigned to someone else.
+ * their own hand-off the moment it's assigned to someone else. A co-Lead sees their Lead's tasks the same way (isOwnTask).
  * Anyone else involved in the project can open a task once they're @mentioned in one of its comments (isTaggedOnTask).
  */
 export async function canViewTask(
   user: CurrentUser,
-  project: ProjectWithGroups,
+  project: ProjectWithPods,
   task: Task,
 ): Promise<boolean> {
   if (await canViewTaskDirectly(user, project, task)) return true;
@@ -543,11 +585,10 @@ async function isTaggedOnTask(user: CurrentUser, project: ProjectWithGroups, tas
 /** canViewTask without the @mention grant: the access a person has to the task before anyone tags them on it. */
 export async function canViewTaskDirectly(
   user: CurrentUser,
-  project: ProjectWithGroups,
+  project: ProjectWithPods,
   task: Task,
 ): Promise<boolean> {
-  if (task.assignedToId === user.id) return true;
-  if (task.createdById === user.id) return true;
+  if (isOwnTask(user, task)) return true;
   // Admin-set "only their own tasks" (e.g. a Lead who must not see teammates' work): nothing below
   // — group Lead, oversight, calendar grant or studio ticket — can widen it.
   if (user.restrictToOwnTasks) return false;
@@ -605,12 +646,11 @@ export function canViewProjectTimeRollup(user: CurrentUser, project: Project) {
 export function canManageBugImages(
   user: CurrentUser,
   group: TaskGroupRef | null,
-  task: { assignedToId: string | null; createdById: string },
+  task: { assignedToId: string | null; createdById: string; projectId: string },
 ) {
   return (
     isAdmin(user) ||
-    task.assignedToId === user.id ||
-    task.createdById === user.id ||
+    isOwnTask(user, task) ||
     (group !== null && isLeadOfGroup(user, group))
   );
 }
@@ -694,9 +734,9 @@ export function canAssignAnyoneInGroup(user: CurrentUser, group: TaskGroupRef) {
 export function canDeleteTask(
   user: CurrentUser,
   group: TaskGroupRef | null,
-  task: { createdById: string },
+  task: { createdById: string; projectId: string },
 ) {
-  return isAdmin(user) || task.createdById === user.id || (group !== null && isLeadOfGroup(user, group));
+  return isAdmin(user) || coversPerson(user, task.createdById, task.projectId) || (group !== null && isLeadOfGroup(user, group));
 }
 
 /**
@@ -813,7 +853,7 @@ export function canEditTaskAttributes(user: CurrentUser, project: Project, group
  * (the group Lead, oversight roles, Admin — canEditTaskAttributes).
  */
 export function canEditTaskDescription(user: CurrentUser, project: Project, group: TaskGroupRef | null, task: Task) {
-  return task.createdById === user.id || task.assignedToId === user.id || canEditTaskAttributes(user, project, group);
+  return isOwnTask(user, task) || canEditTaskAttributes(user, project, group);
 }
 
 /**
@@ -829,14 +869,14 @@ export function canCreateSubtaskInGroup(
   // No new subtasks while the parent is On Hold (PRD 8.2.3) — a paused task shouldn't
   // keep spawning breakdown work. Comments stay open so the block can still be discussed.
   if (parentTask.status === "ON_HOLD") return false;
-  return isAdmin(user) || (group !== null && isLeadOfGroup(user, group)) || user.id === parentTask.assignedToId;
+  return isAdmin(user) || (group !== null && isLeadOfGroup(user, group)) || coversPerson(user, parentTask.assignedToId, parentTask.projectId);
 }
 
 // ---------- Task status workflow (PRD 8.3) ----------
 
-/** New → In Progress, and In Progress → Review: the assignee drives their own task forward. */
+/** New → In Progress, and In Progress → Review: the assignee (or a co-Lead of an assigned Lead) drives the task forward. */
 export function canAdvanceTask(user: CurrentUser, task: Task) {
-  return isAdmin(user) || user.id === task.assignedToId;
+  return isAdmin(user) || coversPerson(user, task.assignedToId, task.projectId);
 }
 
 /** Review → Completed (approve) or Review → Revision (reject): the task's own group Lead reviews. */
@@ -873,8 +913,9 @@ export function canRecordBugVerdict(
   // Lead). Not for bugs (QA decides those) and not for Content Calendar tasks, which have their own sign-off steps.
   if (
     task.taskType !== "BUG" &&
-    task.createdById === user.id &&
+    coversPerson(user, task.createdById, task.projectId) &&
     task.assignedToId !== null &&
+    task.assignedToId !== task.createdById &&
     task.assignedToId !== user.id &&
     task.publishDate === null &&
     task.contentTypeId === null
@@ -1091,13 +1132,9 @@ export function canAssignTaskToSprint(
   user: CurrentUser,
   project: ProjectWithGroups,
   sprintEnabledGroups: TaskGroupRef[],
-  task: { assignedToId: string | null; createdById: string },
+  task: { assignedToId: string | null; createdById: string; projectId: string },
 ) {
-  return (
-    canManageSprints(user, project, sprintEnabledGroups) ||
-    task.assignedToId === user.id ||
-    task.createdById === user.id
-  );
+  return canManageSprints(user, project, sprintEnabledGroups) || isOwnTask(user, task);
 }
 
 /**
@@ -1120,20 +1157,20 @@ export function canAssignBugToBugSprint(
   user: CurrentUser,
   project: ProjectWithGroups,
   bugGroups: TaskGroupRef[],
-  bug: { assignedToId: string | null; createdById: string },
+  bug: { assignedToId: string | null; createdById: string; projectId: string },
 ) {
-  return canManageBugSprints(user, project, bugGroups) || bug.assignedToId === user.id || bug.createdById === user.id;
+  return canManageBugSprints(user, project, bugGroups) || isOwnTask(user, bug);
 }
 
 /**
  * Who may edit a task's Content Body (PRD 8.12): only its current assignee — the exact
  * "the content's author edits it" rule already used for OneDrive links (8.6), where a task
- * field's author is whoever the task is assigned to. Deliberately narrow: not the Lead, not
+ * field's author is whoever the task is assigned to (or that Lead's co-Lead). Deliberately narrow: not the Lead, not
  * a Cluster Head, not even Admin — everyone else with task visibility reads it but can't edit.
  * (The action separately enforces that the task's discipline actually has Content Body on.)
  */
-export function canEditContentBody(user: CurrentUser, task: { assignedToId: string | null }) {
-  return task.assignedToId !== null && task.assignedToId === user.id;
+export function canEditContentBody(user: CurrentUser, task: { assignedToId: string | null; projectId: string }) {
+  return coversPerson(user, task.assignedToId, task.projectId);
 }
 
 /**

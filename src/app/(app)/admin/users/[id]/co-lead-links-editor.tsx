@@ -39,7 +39,8 @@ export function CoLeadLinksEditor({
         <p className="mt-1 text-xs text-gs-gray">
           {userName} co-leads every team the chosen Lead leads{department ? ` in ${department}` : ""}, on every project,
           including teams they take on later, with the same access as that Lead: all its tasks, reviews and approvals,
-          Content Calendar, dashboard figures and Lead notifications. To add a co-Lead on one project only, use Co-Leads
+          Content Calendar, dashboard figures and Lead notifications, plus the tasks that Lead created or was given in other
+          teams. To add a co-Lead on one project only, use Co-Leads
           on that project&apos;s team instead.
         </p>
       </div>

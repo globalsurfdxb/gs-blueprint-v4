@@ -1,7 +1,7 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
 import type { CurrentUser } from "@/lib/auth";
-import { canSelfCreateInGroup } from "@/lib/permissions";
+import { canSelfCreateInGroup, coveredBy } from "@/lib/permissions";
 import { groupInScope } from "@/lib/sprint-dashboard";
 
 // Who gets the "Bugs" menu and what they see in it. Bug Tracking is switched on per discipline
@@ -35,7 +35,7 @@ export async function getBugAccess(user: CurrentUser): Promise<BugAccess> {
       project: { select: { id: true, clusterId: true } },
     },
   }),
-    prisma.projectMember.findMany({ where: { userId: user.id }, select: { projectId: true } }),
+    prisma.projectMember.findMany({ where: { OR: coveredBy(user, "userId") }, select: { projectId: true } }),
   ]);
   const teamProjectIds = new Set(memberships.map((m) => m.projectId));
 

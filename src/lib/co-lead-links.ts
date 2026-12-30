@@ -16,7 +16,17 @@ type GroupScope = { id: string; podId: string | null; clusterId: string | null }
 
 /** What getCurrentUser loads for a person's links: every team each linked Lead leads. Spread into ACCESS_INCLUDE. */
 export const CO_LEAD_LINKS_INCLUDE = {
-  coLeadLinks: { select: { lead: { select: { taskGroupsLed: { select: { id: true, podId: true, clusterId: true } } } } } },
+  coLeadLinks: {
+    select: {
+      leadUserId: true,
+      lead: {
+        select: {
+          roles: { select: { role: true, podId: true, clusterId: true } },
+          taskGroupsLed: { select: { id: true, podId: true, clusterId: true } },
+        },
+      },
+    },
+  },
 } satisfies Prisma.UserInclude;
 
 /**
@@ -28,6 +38,16 @@ export function linkedGroupIds(roles: RoleScope[], links: { lead: { taskGroupsLe
     .flatMap((l) => l.lead.taskGroupsLed)
     .filter((g) => roles.some((r) => isCoLeadCandidate(r, g)))
     .map((g) => g.id);
+}
+
+/**
+ * The Leads a person covers for through their links, on every project (see CurrentUser.coLeadOf): only while that Lead is
+ * still a Lead of the same department, the same test a link must pass when it is added.
+ */
+export function linkedLeadIds(roles: RoleScope[], links: { leadUserId: string; lead: { roles: RoleScope[] } }[]): string[] {
+  return links
+    .filter((l) => l.lead.roles.some((leadRole) => roles.some((r) => canCoLeadWith(r, leadRole))))
+    .map((l) => l.leadUserId);
 }
 
 /**

@@ -6,7 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { formatDate } from "@/lib/format";
 import { daysOverdue, getLocalDateString, addDays } from "@/lib/timezone";
 import type { Prisma } from "@/generated/prisma/client";
-import { hasPersonalTaskList, hidesCompletedProjects, isLead, ledGroupsWhere, seesTeamTasks, SOCIAL_MEDIA_POD_NAME, CONTENT_POD_NAME, DESIGN_POD_NAME } from "@/lib/permissions";
+import { hasPersonalTaskList, hidesCompletedProjects, isLead, ledGroupsWhere, ownTaskWhere, seesTeamTasks, SOCIAL_MEDIA_POD_NAME, CONTENT_POD_NAME, DESIGN_POD_NAME } from "@/lib/permissions";
 import { statusLabel } from "@/lib/bug";
 import { KanbanBoard, TaskViews, type ViewTask } from "@/components/task-views";
 import { TaskDrawerProvider, TaskOpener } from "@/components/task-drawer";
@@ -66,7 +66,7 @@ export default async function MyTasksPage({
   const completedSince = new Date(now.getTime() - COMPLETED_WINDOW_DAYS * 24 * 60 * 60 * 1000);
   const meId = user.id;
   // My Tasks = tasks assigned to me PLUS tasks I created (even when handed to someone else — shown with an
-  // "Assigned to" tag so I can follow them). Bugs are managed separately, on the Bugs page.
+  // "Assigned to" tag so I can follow them). A co-Lead's list includes their Lead's tasks in the same way. Bugs are managed separately, on the Bugs page.
   const taskInclude = {
     project: { include: { client: true } },
     assignedTo: { select: { id: true, name: true } },
@@ -99,7 +99,7 @@ export default async function MyTasksPage({
     prisma.task.findMany({
       where: {
         taskType: "STANDARD",
-        AND: [{ OR: [{ assignedToId: meId }, { createdById: meId }] }, openOrRecentlyDone],
+        AND: [ownTaskWhere(user), openOrRecentlyDone],
         project: projectFilter,
       },
       include: taskInclude,

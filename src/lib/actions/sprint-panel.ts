@@ -2,7 +2,7 @@
 
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
-import { canAssignTaskToSprint, canCreateTaskInGroup, canManageSprints, canSelfCreateInGroup } from "@/lib/permissions";
+import { canAssignTaskToSprint, canCreateTaskInGroup, canManageSprints, canSelfCreateInGroup, ownTaskWhere } from "@/lib/permissions";
 import { runAction } from "@/lib/run-action";
 import { statusLabel } from "@/lib/bug";
 import type { SprintTemplateTeam } from "@/lib/task-templates";
@@ -45,7 +45,7 @@ export async function getSprintPanel(sprintId: string) {
     const sprintGroups = project.taskGroups.filter((g) => g.pod?.sprintWorkflowEnabled);
     const groupIds = sprintGroups.map((g) => g.id);
     const manages = canManageSprints(user, project, sprintGroups);
-    const mine = { OR: [{ assignedToId: user.id }, { createdById: user.id }] };
+    const mine = ownTaskWhere(user);
 
     const [inSprint, others] = await Promise.all([
       prisma.task.findMany({
@@ -62,8 +62,7 @@ export async function getSprintPanel(sprintId: string) {
               parentTaskId: null,
               taskType: "STANDARD",
               status: { not: "COMPLETED" },
-              OR: [{ sprintId: null }, { sprintId: { not: sprintId } }],
-              ...(manages ? {} : mine),
+              AND: [{ OR: [{ sprintId: null }, { sprintId: { not: sprintId } }] }, manages ? {} : mine],
             },
             include: {
               assignedTo: { select: { name: true } },

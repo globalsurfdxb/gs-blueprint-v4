@@ -20,7 +20,7 @@ export async function addAttachment(projectId: string, taskId: string, formData:
   const [project, task] = await Promise.all([
     prisma.project.findUnique({
       where: { id: projectId },
-      include: { taskGroups: { select: { id: true, leadUserId: true, podId: true } } },
+      include: { taskGroups: { select: { id: true, leadUserId: true, podId: true, pod: { select: { name: true } } } } },
     }),
     prisma.task.findUnique({ where: { id: taskId } }),
   ]);
