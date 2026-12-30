@@ -3,7 +3,8 @@ import { prisma } from "@/lib/prisma";
 import { formatDate } from "@/lib/format";
 import type { CurrentUser } from "@/lib/auth";
 import { isAdmin } from "@/lib/permissions";
-import { daysOverdue, getLocalDateString } from "@/lib/timezone";
+import { daysOverdue, getLocalDateString, localDayStartUtc } from "@/lib/timezone";
+import { AGENCY_LOCATION, periodOf } from "@/lib/kpi/periods";
 import { isStuck, recentActivity } from "@/lib/stuck";
 import { HEALTH_SELECT, HEALTH_STATUSES, isProjectOnTrack } from "@/lib/project-health";
 import { secondsSince } from "@/lib/format";
@@ -39,6 +40,7 @@ export type HoursRisk = {
   projectId: string;
   name: string;
   clientName: string;
+  /** This month's hours for a monthly budget, otherwise all hours so far. */
   loggedHours: number;
   maxHours: number;
   allocationType: string | null;
@@ -218,8 +220,16 @@ export async function getDashboardData(user: CurrentUser): Promise<DashboardData
   });
   const hoursRisk: HoursRisk[] = [];
   if (hoursProjects.length > 0) {
+    // A monthly budget starts again on the 1st, as in the KPIs; any other covers the whole project.
+    const monthStart = localDayStartUtc(periodOf("MONTH", getLocalDateString(AGENCY_LOCATION, now)).start, AGENCY_LOCATION);
+    const idsOf = (monthly: boolean) => hoursProjects.filter((p) => (p.hoursAllocationType === "MONTHLY") === monthly).map((p) => p.id);
     const logs = await prisma.timeLog.findMany({
-      where: { task: { projectId: { in: hoursProjects.map((p) => p.id) } } },
+      where: {
+        OR: [
+          { task: { projectId: { in: idsOf(false) } } },
+          { task: { projectId: { in: idsOf(true) } }, startTime: { gte: monthStart } },
+        ],
+      },
       select: { durationSeconds: true, startTime: true, task: { select: { projectId: true } } },
     });
     const secondsByProject = new Map<string, number>();

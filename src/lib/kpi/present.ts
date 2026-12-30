@@ -11,38 +11,43 @@ export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" :
 export function plotValue(kpi: KpiDef, f: KpiFigure | undefined): number | null {
   if (!f) return null;
   if (kpi.kind === "count") return f.numerator;
+  if (kpi.kind === "budget") return Math.round(f.value * 100);
   if (f.denominator < KPI_MIN_SAMPLE) return null;
   return kpi.kind === "rate" ? Math.round(f.value * 100) : Number(f.value.toFixed(1));
 }
 
 export function valueText(kpi: KpiDef, value: number): string {
-  return kpi.kind === "rate" ? `${value}%` : kpi.kind === "days" ? plural(value, "day") : String(value);
+  return kpi.kind === "rate" || kpi.kind === "budget" ? `${value}%` : kpi.kind === "days" ? plural(value, "day") : String(value);
 }
 
 /** The number, what it is based on, and whether it needs attention. */
 export function present(kpi: KpiDef, f: KpiFigure | undefined): { value: string; basis: string; muted: boolean; alert: boolean } {
-  if (!f) return { value: "—", basis: kpi.pointInTime ? "No open tasks" : "No completed tasks", muted: true, alert: false };
+  if (!f) return { value: "—", basis: kpi.none, muted: true, alert: false };
   const v = plotValue(kpi, f);
-  if (v === null) return { value: "—", basis: `Too few: ${plural(f.denominator, "task")}`, muted: true, alert: false };
+  if (v === null) return { value: "—", basis: `Too few: ${plural(f.denominator, kpi.noun)}`, muted: true, alert: false };
   const basis =
-    kpi.kind === "count" ? `of ${f.denominator} open` : kpi.kind === "days" ? plural(f.denominator, "task") : `${f.numerator} of ${f.denominator}`;
-  return { value: valueText(kpi, v), basis, muted: false, alert: kpi.kind === "count" && v > 0 };
+    kpi.kind === "count"
+      ? `of ${f.denominator} ${kpi.of ?? "open"}`
+      : kpi.kind === "days"
+        ? plural(f.denominator, kpi.noun)
+        : `${f.numerator} of ${kpi.kind === "budget" ? plural(f.denominator, kpi.noun) : f.denominator}`;
+  return { value: valueText(kpi, v), basis, muted: false, alert: (kpi.kind === "count" && v > 0) || (kpi.kind === "budget" && v > 100) };
 }
 
 export type KpiChange = { text: string; direction: "up" | "down" | "same"; good: boolean };
 
-/** The change since the period before, or null when either side has no usable figure. Only the two rates are better higher. */
+/** The change since the period before, or null when either side has no usable figure. A budget fills up by itself, so it has none. */
 export function change(kpi: KpiDef, now: KpiFigure | undefined, before: KpiFigure | undefined): KpiChange | null {
   const a = plotValue(kpi, now);
   const b = plotValue(kpi, before);
-  if (a === null || b === null) return null;
+  if (a === null || b === null || kpi.kind === "budget") return null;
   const diff = Number((a - b).toFixed(1));
   if (diff === 0) return { text: "No change", direction: "same", good: true };
   const size = Math.abs(diff);
   return {
     text: kpi.kind === "rate" ? plural(size, "pt") : kpi.kind === "days" ? plural(size, "day") : String(size),
     direction: diff > 0 ? "up" : "down",
-    good: kpi.kind === "rate" ? diff > 0 : diff < 0,
+    good: kpi.higherIsBetter ? diff > 0 : diff < 0,
   };
 }
 
