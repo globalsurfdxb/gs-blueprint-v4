@@ -17,6 +17,7 @@ import { KanbanBoard, TaskViews, type ViewTask } from "@/components/task-views";
 import { TaskDrawerProvider } from "@/components/task-drawer";
 import { BulkStatusProvider, RowSelect, SelectAll } from "./bulk-status";
 import { CalendarApproveAllButton, CalendarApproveButton, CalendarRevisionButton, type CalendarStage } from "./calendar-approve";
+import { ComingUpFromContent, loadComingUpFromContent } from "./coming-up-from-content";
 import { WORKFLOW_LABEL, workflowOf } from "@/lib/calendar-workflow";
 
 /** One calendar post = one key: a "Content + Design" post's two tasks share their Content task's id. */
@@ -285,6 +286,17 @@ export default async function MyReviewsPage({
         t.name.toLowerCase().includes(needle) ||
         t.project.name.toLowerCase().includes(needle) ||
         (t.assignedTo?.name ?? "").toLowerCase().includes(needle)),
+  );
+
+  // Posts on their way to a Design Lead, for information. Part of the default queue only, like the approvals above.
+  const comingUp = (view === "action" ? await loadComingUpFromContent(user, now) : []).filter(
+    (p) =>
+      (!fProject || p.projectId === fProject) &&
+      (!fAssignee || (fAssignee === "none" ? p.assignedToId === null : p.assignedToId === fAssignee)) &&
+      (!needle ||
+        p.name.toLowerCase().includes(needle) ||
+        p.project.name.toLowerCase().includes(needle) ||
+        (p.assignedTo?.name ?? "").toLowerCase().includes(needle)),
   );
 
   // A "Content + Design" post has two rows (one per half). Keep them together, Content first, ordered by the post's
@@ -640,6 +652,8 @@ Work submitted for your review, or still unassigned, across every project you le
           ))}
         </div>
       )}
+
+      {comingUp.length > 0 && <ComingUpFromContent posts={comingUp} />}
 
       {groups.size > 0 && (
       <div className="mt-6">
