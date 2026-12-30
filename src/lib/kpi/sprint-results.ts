@@ -6,7 +6,7 @@ import { AGENCY_LOCATION } from "@/lib/kpi/periods";
 /**
  * Save how ended sprints stood, a row per team: once, because unfinished tasks are usually moved to the next sprint
  * afterwards. Runs when a sprint is marked Completed (`sprintId`), and nightly for sprints whose end date has passed.
- * A sprint that was never started has no result.
+ * A sprint that was never started has no result, and bugs are not counted.
  */
 export async function recordSprintResults(now = new Date(), sprintId?: string) {
   const today = new Date(`${getLocalDateString(AGENCY_LOCATION, now)}T00:00:00Z`);
@@ -20,7 +20,7 @@ export async function recordSprintResults(now = new Date(), sprintId?: string) {
       id: true,
       endDate: true,
       tasks: {
-        where: { parentTaskId: null },
+        where: { parentTaskId: null, taskType: "STANDARD" },
         select: { status: true, completedAt: true, group: { select: { podId: true } }, assignedTo: { select: { location: true } } },
       },
     },

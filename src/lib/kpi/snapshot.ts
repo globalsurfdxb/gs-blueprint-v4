@@ -5,7 +5,7 @@ import { isStuck, recentActivity } from "@/lib/stuck";
 import { isLeadOfGroup } from "@/lib/permissions";
 import { addDays, getLocalDateString } from "@/lib/timezone";
 import { calculateKpis, type KpiResult, type KpiTask } from "@/lib/kpi/calculate";
-import { KPI_CATALOG, KPI_KEYS, PROJECT_KPI_KEYS, type AnyKpiKey } from "@/lib/kpi/catalog";
+import { BUG_KPIS, isBugKpi, KPI_CATALOG, KPI_KEYS, PROJECT_KPI_CATALOG, PROJECT_KPI_KEYS, type AnyKpiKey, type KpiDef } from "@/lib/kpi/catalog";
 import { AGENCY_LOCATION, periodOf, periodsBetween, type KpiPeriod } from "@/lib/kpi/periods";
 import { calculateProjectKpis, postsOf, type KpiSprint, type ProjectWork } from "@/lib/kpi/project-calculate";
 import { recordSprintResults } from "@/lib/kpi/sprint-results";
@@ -16,8 +16,14 @@ export const AGENCY_SUBJECT = "all";
 // How far back KPIs without any figures yet are filled in, where they can be worked out for the past.
 const FIRST_RUN_DAYS = 91;
 
-// Who gets the project KPIs: the teams for sprints and bugs, projects for all of them, the agency for all but the budget.
-const MEASURED_BY_PROJECT = new Set<KpiSubjectType>(["TEAM", "PROJECT", "AGENCY"]);
+// Released at different times: whichever of these has no figures yet gets its past filled in. The bug KPIs came for teams
+// and projects first, so theirs is looked up by person.
+const RELEASES: { keys: AnyKpiKey[]; measured?: KpiSubjectType }[] = [
+  { keys: KPI_KEYS.filter((k) => k !== "TASK_CYCLE_TIME") },
+  { keys: ["TASK_CYCLE_TIME"] },
+  { keys: PROJECT_KPI_CATALOG.filter((k) => !isBugKpi(k)).map((k) => k.key) },
+  { keys: BUG_KPIS.map((k) => k.key), measured: "PERSON" },
+];
 
 const utcDay = (day: string) => new Date(`${day}T00:00:00Z`);
 
@@ -34,9 +40,10 @@ export async function takeKpiSnapshot(now = new Date()): Promise<{ periods: numb
   const yesterday = addDays(today, -1);
 
   const live = (["WEEK", "MONTH"] as const).flatMap((type) => periodsBetween(type, yesterday, today));
-  // The delivery and the project KPIs were released separately: whichever has no figures yet gets its past filled in.
-  const have = new Set((await prisma.kpiSnapshot.groupBy({ by: ["kpi"] })).map((k) => k.kpi));
-  const fillIn: AnyKpiKey[] = [KPI_KEYS, PROJECT_KPI_KEYS].flatMap((keys) => (keys.some((k) => have.has(k)) ? [] : [...keys]));
+  const have = await prisma.kpiSnapshot.groupBy({ by: ["kpi", "subjectType"] });
+  const fillIn = RELEASES.flatMap(({ keys, measured }) =>
+    have.some((h) => keys.some((k) => k === h.kpi) && (!measured || h.subjectType === measured)) ? [] : keys,
+  );
   const isLive = (p: KpiPeriod) => live.some((l) => l.type === p.type && l.start === p.start);
   const past = fillIn.length > 0
     ? (["WEEK", "MONTH"] as const)
@@ -155,15 +162,13 @@ export async function takeKpiSnapshot(now = new Date()): Promise<{ periods: numb
   const rows: Prisma.KpiSnapshotCreateManyInput[] = [];
   for (const period of periods) {
     const wanted = isLive(period) ? null : new Set(fillIn);
-    const delivery = KPI_CATALOG.filter((k) => !wanted || (wanted.has(k.key) && !k.pointInTime));
-    const project = PROJECT_KPI_KEYS.filter((k) => !wanted || wanted.has(k));
+    const keysOf = (kpis: KpiDef[]) => kpis.filter((k) => !wanted || (wanted.has(k.key) && !k.pointInTime)).map((k) => k.key);
+    const keys = [...keysOf(KPI_CATALOG), ...keysOf(PROJECT_KPI_CATALOG)];
     for (const s of subjects.values()) {
-      const results = {
-        ...calculateKpis(s.tasks, period, now),
-        ...(MEASURED_BY_PROJECT.has(s.type) ? calculateProjectKpis(s, period, today) : null),
-      };
-      for (const key of [...delivery.map((k) => k.key), ...(MEASURED_BY_PROJECT.has(s.type) ? project : [])]) {
-        const { value, numerator, denominator } = (results as Record<AnyKpiKey, KpiResult>)[key];
+      // Whatever a subject has nothing of, such as a person's budget or sprints, comes out as null and is not stored.
+      const results: Record<AnyKpiKey, KpiResult> = { ...calculateKpis(s.tasks, period, now), ...calculateProjectKpis(s, period, now) };
+      for (const key of keys) {
+        const { value, numerator, denominator } = results[key];
         if (value === null) continue;
         rows.push({
           kpi: key,
@@ -184,11 +189,15 @@ export async function takeKpiSnapshot(now = new Date()): Promise<{ periods: numb
     async (tx) => {
       await tx.kpiSnapshot.deleteMany({
         where: {
-          OR: periods.map((p) => ({
-            periodType: p.type,
-            periodStart: utcDay(p.start),
-            ...(isLive(p) ? {} : { kpi: { in: fillIn } }),
-          })),
+          OR: [
+            // Figures of a KPI that no longer exists.
+            { kpi: { notIn: [...KPI_KEYS, ...PROJECT_KPI_KEYS] } },
+            ...periods.map((p) => ({
+              periodType: p.type,
+              periodStart: utcDay(p.start),
+              ...(isLive(p) ? {} : { kpi: { in: fillIn } }),
+            })),
+          ],
         },
       });
       for (let i = 0; i < rows.length; i += 1000) await tx.kpiSnapshot.createMany({ data: rows.slice(i, i + 1000) });

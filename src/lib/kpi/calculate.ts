@@ -49,27 +49,28 @@ export function completedIn(tasks: KpiTask[], period: KpiPeriod) {
 /** Days from creating a task to completing it. */
 export const cycleDays = (d: { task: KpiTask; completedAt: Date }) => (d.completedAt.getTime() - d.task.createdAt.getTime()) / DAY_MS;
 
-/** Every KPI for one set of tasks. The point-in-time ones (overdue, stuck) describe the open tasks as of `now`. */
-export function calculateKpis(tasks: KpiTask[], period: KpiPeriod, now: Date): Record<KpiKey, KpiResult> {
-  const done = completedIn(tasks, period);
-  const deliveries = done.filter((d) => d.task.taskType !== "BUG");
+export const isBug = (t: KpiTask) => t.taskType === "BUG";
+
+/** The open tasks as of `now`: how many are overdue and how many are stuck. */
+export function openWork(tasks: KpiTask[], now: Date): { overdue: KpiResult; stuck: KpiResult } {
   const open = tasks.filter((t) => t.status !== "COMPLETED" && t.status !== "ON_HOLD");
+  return {
+    overdue: rate(open.filter((t) => (daysOverdue(t.dueDate, t.location ?? FALLBACK_LOCATION, now) ?? 0) > 0).length, open.length),
+    stuck: rate(open.filter((t) => t.stuck).length, open.length),
+  };
+}
+
+/** The main KPIs for one set of tasks. Bugs are left out: they are measured by the bug KPIs in project-calculate.ts. */
+export function calculateKpis(tasks: KpiTask[], period: KpiPeriod, now: Date): Record<KpiKey, KpiResult> {
+  const planned = tasks.filter((t) => !isBug(t));
+  const done = completedIn(planned, period);
+  const { overdue, stuck } = openWork(planned, now);
 
   return {
-    ON_TIME: rate(
-      deliveries.filter((d) => d.day <= d.task.dueDate.toISOString().slice(0, 10)).length,
-      deliveries.length,
-    ),
-    FIRST_PASS: rate(deliveries.filter((d) => d.task.revisionCount === 0).length, deliveries.length),
-    CYCLE_TIME: {
-      value: median(done.map(cycleDays)),
-      numerator: done.length,
-      denominator: done.length,
-    },
-    OVERDUE: rate(
-      open.filter((t) => (daysOverdue(t.dueDate, t.location ?? FALLBACK_LOCATION, now) ?? 0) > 0).length,
-      open.length,
-    ),
-    STUCK: rate(open.filter((t) => t.stuck).length, open.length),
+    ON_TIME: rate(done.filter((d) => d.day <= d.task.dueDate.toISOString().slice(0, 10)).length, done.length),
+    FIRST_PASS: rate(done.filter((d) => d.task.revisionCount === 0).length, done.length),
+    TASK_CYCLE_TIME: { value: median(done.map(cycleDays)), numerator: done.length, denominator: done.length },
+    OVERDUE: overdue,
+    STUCK: stuck,
   };
 }

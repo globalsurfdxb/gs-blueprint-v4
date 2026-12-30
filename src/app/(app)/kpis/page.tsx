@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { canViewKpis } from "@/lib/permissions";
-import { KPI_CATALOG, KPI_MIN_SAMPLE, PROJECT_KPI_CATALOG, type KpiDef } from "@/lib/kpi/catalog";
+import { BUG_KPIS, isBugKpi, KPI_CATALOG, KPI_MIN_SAMPLE, PROJECT_KPI_CATALOG, type KpiDef } from "@/lib/kpi/catalog";
 import type { KpiPeriodType } from "@/lib/kpi/periods";
 import { periodLabel, periodTick, plotValue, present, valueText } from "@/lib/kpi/present";
 import { getKpiView, type KpiRow } from "@/lib/kpi/view";
@@ -21,7 +21,7 @@ import { TrendChart } from "./trend-chart";
 const RATES = KPI_CATALOG.filter((k) => k.kind === "rate");
 
 /** What only some teams have: sprints and bugs. */
-const SOME_TEAMS = PROJECT_KPI_CATALOG.filter((k) => ["SPRINT_DONE", "BUG_REOPEN", "BUG_FIX_TIME"].includes(k.key));
+const SOME_TEAMS = PROJECT_KPI_CATALOG.filter((k) => k.key === "SPRINT_DONE" || isBugKpi(k));
 
 /** The teams ordered on each KPI, highest first, with those that have no usable figure last. */
 function teamMeasures(teams: KpiRow[], kpis: KpiDef[]): TeamMeasure[] {
@@ -83,6 +83,8 @@ export default async function KpisPage({
   const teams = view.teams?.filter(hasFigures);
   const teamKpis = [...kpis, ...SOME_TEAMS.filter((k) => teams?.some((t) => t.figures[k.key]))];
   const people = view.people?.filter(hasFigures);
+  // Only where someone in view works on bugs.
+  const peopleKpis = [...kpis, ...BUG_KPIS.filter((k) => people?.some((p) => p.figures[k.key]))];
   const idle = view.people?.filter((r) => !hasFigures(r)) ?? [];
   const main = view.headline[0];
   // What people are compared with: the team they are narrowed to, otherwise the first headline.
@@ -169,7 +171,7 @@ export default async function KpisPage({
               {people.length > 0 && (
                 <PeopleView
                   people={people.map(({ id, name, detail, history }) => ({ id, name, detail, history }))}
-                  keys={kpis.map((k) => k.key)}
+                  keys={peopleKpis.map((k) => k.key)}
                   unit={unit}
                   reference={reference && { name: reference.name, figures: reference.figures }}
                   teams={(teams ?? []).map(({ name, figures }) => ({ name, figures }))}
@@ -206,7 +208,7 @@ export default async function KpisPage({
             {people && people.length > 0 && (
               <div className="mt-6">
                 <h3 className="text-sm font-semibold">People</h3>
-                <KpiTable rows={people} nameLabel="Person" kpis={kpis} />
+                <KpiTable rows={people} nameLabel="Person" kpis={peopleKpis} />
               </div>
             )}
           </details>
@@ -214,8 +216,8 @@ export default async function KpisPage({
       )}
 
       <KpiGlossary
-        kpis={KPI_CATALOG}
-        note={`A percentage or a number of days needs at least ${KPI_MIN_SAMPLE} completed tasks, so a small number of tasks can't distort it. A task counts for the person it is assigned to. Subtasks are not counted.`}
+        kpis={[...KPI_CATALOG, ...SOME_TEAMS.filter((k) => teamKpis.includes(k) || peopleKpis.includes(k))]}
+        note={`A percentage or a number of days needs at least ${KPI_MIN_SAMPLE} completed tasks or bugs, so a small number can't distort it. A task or bug counts for the person it is assigned to; a new bug is with the team's Lead until they assign it. Subtasks are not counted.`}
       />
     </div>
   );

@@ -1,7 +1,7 @@
 import { getLocalDateString } from "@/lib/timezone";
-import { completedIn, cycleDays, median, rate, type KpiResult, type KpiTask } from "@/lib/kpi/calculate";
+import { completedIn, cycleDays, isBug, median, openWork, rate, type KpiResult, type KpiTask } from "@/lib/kpi/calculate";
 import type { ProjectKpiKey } from "@/lib/kpi/catalog";
-import { periodOf, type KpiPeriod } from "@/lib/kpi/periods";
+import { AGENCY_LOCATION, periodOf, type KpiPeriod } from "@/lib/kpi/periods";
 
 // The project KPI formulas: budget, content calendar, sprints and bugs. Pure, like calculate.ts. Days are YYYY-MM-DD.
 
@@ -65,8 +65,11 @@ function budgetUsed(budget: KpiBudget | null, period: KpiPeriod, today: string):
   return { value: hours / budget.hours, numerator: Math.round(hours), denominator: Math.round(budget.hours) };
 }
 
-export function calculateProjectKpis(work: ProjectWork, period: KpiPeriod, today: string): Record<ProjectKpiKey, KpiResult> {
-  const bugs = completedIn(work.tasks, period).filter((d) => d.task.taskType === "BUG");
+export function calculateProjectKpis(work: ProjectWork, period: KpiPeriod, now: Date): Record<ProjectKpiKey, KpiResult> {
+  const today = getLocalDateString(AGENCY_LOCATION, now);
+  const bugs = work.tasks.filter(isBug);
+  const closed = completedIn(bugs, period);
+  const { overdue, stuck } = openWork(bugs, now);
   // A post is judged once its publish day is over, so one still being worked on today isn't counted as late.
   const posts = work.posts.filter((p) => within(p.publishDate, period) && p.publishDate < today);
   const sprints = work.sprints.filter((s) => within(s.endDate, period));
@@ -76,7 +79,9 @@ export function calculateProjectKpis(work: ProjectWork, period: KpiPeriod, today
     BUDGET: budgetUsed(work.budget, period, today),
     CONTENT_ON_TIME: rate(posts.filter((p) => p.readyOn !== null && p.readyOn <= p.publishDate).length, posts.length),
     SPRINT_DONE: rate(sum("completed"), sum("total")),
-    BUG_REOPEN: rate(bugs.filter((b) => b.task.revisionCount > 0).length, bugs.length),
-    BUG_FIX_TIME: { value: median(bugs.map(cycleDays)), numerator: bugs.length, denominator: bugs.length },
+    BUG_OVERDUE: overdue,
+    BUG_STUCK: stuck,
+    BUG_REOPEN: rate(closed.filter((b) => b.task.revisionCount > 0).length, closed.length),
+    BUG_FIX_TIME: { value: median(closed.map(cycleDays)), numerator: closed.length, denominator: closed.length },
   };
 }

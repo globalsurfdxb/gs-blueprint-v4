@@ -14,7 +14,7 @@ import { ProjectMap, type Lane } from "./project-map";
 export type Project = { id: string; name: string; client: string; history: KpiFigures[] };
 
 const CATALOG: KpiDef[] = [...PROJECT_KPI_CATALOG, ...KPI_CATALOG];
-const LANES: AnyKpiKey[] = ["BUDGET", "OVERDUE", "ON_TIME", "CONTENT_ON_TIME", "SPRINT_DONE", "BUG_REOPEN"];
+const LANES: AnyKpiKey[] = ["BUDGET", "OVERDUE", "ON_TIME", "CONTENT_ON_TIME", "SPRINT_DONE", "BUG_OVERDUE", "BUG_REOPEN"];
 const FIND_FROM = 8;
 
 const latest = (p: Project) => p.history[p.history.length - 1] ?? {};
@@ -110,7 +110,7 @@ export function ProjectsView({
             {([
               ["bg-kpi-ahead", "Level or better"],
               ["bg-kpi-behind", `Behind the line, or ${BUDGET_WARNING}% of budget used`],
-              ["bg-kpi-problem", "Over budget, or overdue tasks"],
+              ["bg-kpi-problem", "Over budget, or overdue work"],
             ] as const).map(([color, label]) => (
               <li key={label} className="flex items-center gap-1.5">
                 <span aria-hidden className={`h-2.5 w-2.5 rounded-sm ${color}`} />

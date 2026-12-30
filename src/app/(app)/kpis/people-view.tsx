@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { KPI_CATALOG, KPI_MIN_SAMPLE, type KpiDef, type KpiKey } from "@/lib/kpi/catalog";
+import { type AnyKpiKey, BUG_KPIS, isBugKpi, KPI_CATALOG, KPI_MIN_SAMPLE, type KpiDef } from "@/lib/kpi/catalog";
 import type { KpiFigures } from "@/lib/kpi/view";
 import { change, plotValue, present, valueText } from "@/lib/kpi/present";
 import { Select } from "@/components/select";
@@ -23,7 +23,7 @@ function standing(kpi: KpiDef, person: Person) {
   const before = person.history[person.history.length - 2]?.[kpi.key];
   const value = plotValue(kpi, now);
   const previous = plotValue(kpi, before);
-  const moved = value === null || previous === null ? 0 : kpi.kind === "rate" ? value - previous : previous - value;
+  const moved = value === null || previous === null ? 0 : kpi.higherIsBetter ? value - previous : previous - value;
   return { person, value, previous, moved, basis: present(kpi, now).basis, change: change(kpi, now, before) };
 }
 type Standing = ReturnType<typeof standing>;
@@ -67,16 +67,16 @@ export function PeopleView({
   teams,
 }: {
   people: Person[];
-  /** The KPIs this period has. */
-  keys: KpiKey[];
+  /** The KPIs this period has. The bug ones are only there when someone works on bugs. */
+  keys: AnyKpiKey[];
   unit: "week" | "month";
   /** The team or agency figure people are compared with. */
   reference: { name: string; figures: KpiFigures } | null;
   /** The teams' own figures, when the viewer has them. */
   teams: { name: string; figures: KpiFigures }[];
 }) {
-  const kpis = KPI_CATALOG.filter((k) => keys.includes(k.key));
-  const [key, setKey] = useState<KpiKey>(kpis[0].key);
+  const kpis: KpiDef[] = [...KPI_CATALOG, ...BUG_KPIS].filter((k) => keys.includes(k.key));
+  const [key, setKey] = useState<AnyKpiKey>(kpis[0].key);
   const [picked, setPicked] = useState<string | null>(null);
   /** The lists under the map that show everyone, by title. */
   const [unfolded, setUnfolded] = useState<string[]>([]);
@@ -88,13 +88,15 @@ export function PeopleView({
   const markValue = reference && !count ? plotValue(kpi, reference.figures[kpi.key]) : null;
   const mark = reference && markValue !== null ? { name: reference.name, value: markValue } : null;
 
-  const all = people.map((p) => standing(kpi, p));
+  // On a bug KPI, only those who have bugs: for everyone else it says nothing.
+  const figuresOf = (p: Person) => p.history[p.history.length - 1] ?? {};
+  const all = people.filter((p) => !isBugKpi(kpi) || figuresOf(p)[kpi.key]).map((p) => standing(kpi, p));
   // People with nothing to place are listed under the map.
   const placed = all.filter((s): s is Standing & { value: number } => s.value !== null && (!count || s.value > 0));
   const clear = count ? all.filter((s) => s.value === 0) : [];
   const missing = all.filter((s) => s.value === null);
 
-  const meets = (v: number) => mark === null || (kpi.kind === "rate" ? v >= mark.value : v <= mark.value);
+  const meets = (v: number) => mark === null || (kpi.higherIsBetter ? v >= mark.value : v <= mark.value);
   const tone = (v: number): Tone => (count ? "problem" : meets(v) ? "ahead" : "behind");
   const markers: Marker[] = placed.map((s) => ({
     id: s.person.id,
@@ -129,7 +131,7 @@ export function PeopleView({
     ? { title: `People with ${kpi.name.toLowerCase()}`, big: placed.length, of: placed.length + clear.length }
     : mark
       ? { title: `People at ${valueText(kpi, mark.value)} or better`, big: placed.filter((s) => meets(s.value)).length, of: placed.length }
-      : { title: "People with a figure", big: placed.length, of: people.length };
+      : { title: "People with a figure", big: placed.length, of: all.length };
 
   const tray = (title: string, list: Standing[]) =>
     list.length > 0 && (
@@ -167,22 +169,33 @@ export function PeopleView({
       </div>
     );
 
+  const rows = [
+    { label: "Tasks", kpis: kpis.filter((k) => !isBugKpi(k)) },
+    { label: "Bugs", kpis: kpis.filter(isBugKpi) },
+  ].filter((r) => r.kpis.length > 0);
+  const pill = (k: KpiDef) => (
+    <button
+      key={k.key}
+      type="button"
+      aria-pressed={k.key === kpi.key}
+      onClick={() => setKey(k.key)}
+      className={`rounded-full border px-3.5 py-1.5 text-[0.8125rem] font-medium transition-colors ${
+        k.key === kpi.key ? "border-gs-black bg-gs-black text-white" : "border-gs-gray/20 bg-white text-gs-black/80 hover:border-gs-gray/40"
+      }`}
+    >
+      {k.name}
+    </button>
+  );
+
   return (
     <div className="mt-3 rounded-2xl border border-gs-gray/10 bg-white p-5 shadow-sm">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div role="group" aria-label="KPI to show" className="flex flex-wrap gap-1.5">
-          {kpis.map((k) => (
-            <button
-              key={k.key}
-              type="button"
-              aria-pressed={k.key === kpi.key}
-              onClick={() => setKey(k.key)}
-              className={`rounded-full border px-3.5 py-1.5 text-[0.8125rem] font-medium transition-colors ${
-                k.key === kpi.key ? "border-gs-black bg-gs-black text-white" : "border-gs-gray/20 bg-white text-gs-black/80 hover:border-gs-gray/40"
-              }`}
-            >
-              {k.name}
-            </button>
+        <div role="group" aria-label="KPI to show" className="flex min-w-0 flex-col gap-2">
+          {rows.map(({ label, kpis: list }) => (
+            <div key={label} className="flex flex-wrap items-center gap-1.5">
+              {rows.length > 1 && <span className="w-full text-xs font-medium text-gs-gray sm:w-10">{label}</span>}
+              {list.map(pill)}
+            </div>
           ))}
         </div>
         {people.length > TRAY && (
@@ -220,10 +233,10 @@ export function PeopleView({
             </div>
           )}
           {tray(`No ${kpi.name.toLowerCase()}`, clear)}
-          {tray(count ? "No open tasks" : `Fewer than ${KPI_MIN_SAMPLE} completed tasks, so no figure`, missing)}
+          {tray(count ? "No open tasks" : `Fewer than ${KPI_MIN_SAMPLE} ${isBugKpi(kpi) ? "closed bugs" : "completed tasks"}, so no figure`, missing)}
         </div>
         <aside ref={profile} aria-label={`Figures for ${current.name}`} className="scroll-mt-20 self-start xl:sticky xl:top-20">
-          <PersonProfile person={current} kpis={kpis} unit={unit} reference={reference} />
+          <PersonProfile person={current} kpis={kpis.filter((k) => !isBugKpi(k) || figuresOf(current)[k.key])} unit={unit} reference={reference} />
         </aside>
       </div>
     </div>
