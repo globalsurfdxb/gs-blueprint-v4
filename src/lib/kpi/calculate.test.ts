@@ -65,7 +65,7 @@ test("first-pass approval counts tasks never sent back", () => {
 
 test("cycle time is the median, so one very old task doesn't distort it", () => {
   const k = calculateKpis([task(), task(), task({ createdAt: new Date("2026-06-01T08:00:00Z") })], WEEK, NOW);
-  assert.equal(k.CYCLE_TIME.value, 2);
+  assert.equal(k.TASK_CYCLE_TIME.value, 2);
   assert.equal(median([1, 2, 3, 10]), 2.5);
 });
 
@@ -91,9 +91,17 @@ test("stuck work is counted out of the open tasks", () => {
   });
 });
 
+test("bugs change none of the main KPIs", () => {
+  const late = { dueDate: new Date("2026-12-01T00:00:00Z") };
+  const planned = [task(), task({ revisionCount: 1 }), open(late), open()];
+  const bugs = [task({ taskType: "BUG", ...late, createdAt: new Date("2026-06-01T08:00:00Z"), revisionCount: 3 }), open({ taskType: "BUG", ...late, stuck: true })];
+  assert.deepEqual(calculateKpis([...planned, ...bugs], WEEK, NOW), calculateKpis(planned, WEEK, NOW));
+  assert.equal(calculateKpis(bugs, WEEK, NOW).OVERDUE.value, null);
+});
+
 test("nothing to measure gives no value rather than 0%", () => {
   const k = calculateKpis([], WEEK, NOW);
   assert.equal(k.ON_TIME.value, null);
-  assert.equal(k.CYCLE_TIME.value, null);
+  assert.equal(k.TASK_CYCLE_TIME.value, null);
   assert.equal(k.OVERDUE.value, null);
 });

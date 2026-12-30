@@ -32,12 +32,15 @@ export function combine(projects: KpiFigures[]): KpiFigures {
   return out;
 }
 
+/** Overdue work, tasks and bugs together: either means a project needs watching. */
+export const overdueCount = (f: KpiFigures) => (f.OVERDUE?.numerator ?? 0) + (f.BUG_OVERDUE?.numerator ?? 0);
+
 export type ProjectTone = "ahead" | "behind" | "problem" | "none";
 
-/** Over budget, worth watching (close to the budget, or overdue tasks), neither, or nothing measured. */
+/** Over budget, worth watching (close to the budget, or overdue work), neither, or nothing measured. */
 export function projectTone(f: KpiFigures): ProjectTone {
   const used = plotValue(BUDGET_KPI, f.BUDGET) ?? 0;
   if (used > 100) return "problem";
-  if (used >= BUDGET_WARNING || (f.OVERDUE?.numerator ?? 0) > 0) return "behind";
+  if (used >= BUDGET_WARNING || overdueCount(f) > 0) return "behind";
   return Object.keys(f).length > 0 ? "ahead" : "none";
 }

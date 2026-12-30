@@ -64,7 +64,7 @@ export function PeopleMap({
   const axis = mapAxis(kpi.kind, [...markers.map((m) => m.value), ...(mark ? [mark.value] : [])]);
   const fraction = (v: number) => (v - axis.min) / (axis.max - axis.min);
   const x = (v: number) => pad + fraction(v) * Math.max(0, width - 2 * pad);
-  const higherIsBetter = kpi.kind === "rate";
+  const { higherIsBetter } = kpi;
   const ready = width > 0;
 
   const placed = lanes.map((team) => {

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import type { KpiDef } from "@/lib/kpi/catalog";
+import { isBugKpi, type KpiDef } from "@/lib/kpi/catalog";
 import type { KpiFigure, KpiFigures } from "@/lib/kpi/view";
 import { change, plotValue, present } from "@/lib/kpi/present";
 import { Sparkline } from "./kpi-tile";
@@ -54,7 +54,7 @@ function Ring({ kpi, history, mark }: { kpi: KpiDef; history: (KpiFigure | undef
   );
 }
 
-/** Everything about one person or project: the percentages as rings, the rest with their recent trend. */
+/** Everything about one person or project: the percentages as rings, the rest with their recent trend, and bugs apart. */
 export function PersonProfile({
   person,
   kpis,
@@ -72,8 +72,29 @@ export function PersonProfile({
   lead?: React.ReactNode;
 }) {
   const history = (k: KpiDef) => person.history.map((h) => h[k.key]);
-  const rates = kpis.filter((k) => k.kind === "rate");
+  const main = kpis.filter((k) => !isBugKpi(k));
+  const bugs = kpis.filter(isBugKpi);
+  const rates = main.filter((k) => k.kind === "rate");
   const marks = rates.map((k) => (reference ? plotValue(k, reference.figures[k.key]) : null));
+  const row = (k: KpiDef) => {
+    const figures = history(k);
+    const p = present(k, figures[figures.length - 1]);
+    return (
+      <div key={k.key} className="grid grid-cols-[1fr_4.5rem_4.5rem] items-center gap-3 py-2.5">
+        <dt className="min-w-0 text-sm">
+          {k.name}
+          <span className="block text-xs text-gs-gray">{p.basis}</span>
+        </dt>
+        <dd aria-hidden>
+          <Sparkline values={figures.map((f) => plotValue(k, f))} alert={p.alert} />
+        </dd>
+        <dd className="text-right">
+          <span className={`block whitespace-nowrap text-sm font-semibold ${p.alert ? "text-gs-red" : p.muted ? "text-gs-gray" : ""}`}>{p.value}</span>
+          <Change kpi={k} history={figures} />
+        </dd>
+      </div>
+    );
+  };
   return (
     <div className="overflow-hidden rounded-2xl border border-gs-gray/15 bg-white">
       <div className="flex items-center gap-3 bg-gs-sidebar p-4 text-white">
@@ -96,26 +117,14 @@ export function PersonProfile({
           {rates.map((k, i) => <Ring key={k.key} kpi={k} history={history(k)} mark={marks[i]} />)}
         </dl>
         <dl className="mt-3 divide-y divide-gs-gray/10 border-t border-gs-gray/10">
-          {kpis.filter((k) => k.kind !== "rate").map((k) => {
-            const figures = history(k);
-            const p = present(k, figures[figures.length - 1]);
-            return (
-              <div key={k.key} className="grid grid-cols-[1fr_4.5rem_4.5rem] items-center gap-3 py-2.5">
-                <dt className="min-w-0 text-sm">
-                  {k.name}
-                  <span className="block text-xs text-gs-gray">{p.basis}</span>
-                </dt>
-                <dd aria-hidden>
-                  <Sparkline values={figures.map((f) => plotValue(k, f))} alert={p.alert} />
-                </dd>
-                <dd className="text-right">
-                  <span className={`block whitespace-nowrap text-sm font-semibold ${p.alert ? "text-gs-red" : p.muted ? "text-gs-gray" : ""}`}>{p.value}</span>
-                  <Change kpi={k} history={figures} />
-                </dd>
-              </div>
-            );
-          })}
+          {main.filter((k) => k.kind !== "rate").map(row)}
         </dl>
+        {bugs.length > 0 && (
+          <>
+            <h4 className="mt-3 text-xs font-semibold uppercase tracking-wider text-gs-gray">Bugs</h4>
+            <dl className="mt-1 divide-y divide-gs-gray/10 border-t border-gs-gray/10">{bugs.map(row)}</dl>
+          </>
+        )}
         <p className="mt-2 text-xs text-gs-gray">
           {`Arrows show the change since the previous ${unit}.`}
           {reference && marks.some((m) => m !== null) && ` The notch on each ring marks ${reference.name.replace(/^(All projects|This client)$/, (n) => n.toLowerCase())}.`}

@@ -5,7 +5,7 @@ import { KPI_CATALOG, KPI_MIN_SAMPLE, PROJECT_KPI_CATALOG, type KpiDef } from "@
 import type { KpiPeriodType } from "@/lib/kpi/periods";
 import { plural } from "@/lib/kpi/present";
 import { getProjectKpiView, projectKpiScope, type ProjectRow } from "@/lib/kpi/project-view";
-import { combine, OVER_BUDGET, projectTone } from "@/lib/kpi/project-summary";
+import { combine, OVER_BUDGET, overdueCount, projectTone } from "@/lib/kpi/project-summary";
 import type { KpiFigures } from "@/lib/kpi/view";
 import { isAdmin } from "@/lib/permissions";
 import { formatLocalDateTime, getLocalDateString } from "@/lib/timezone";
@@ -38,12 +38,12 @@ export default async function ProjectKpisPage({
   const view = await getProjectKpiView(scope, { type, start: text(sp.start), wholeAgency: isAdmin(user) });
 
   const now = (p: ProjectRow): KpiFigures => p.history[p.history.length - 1] ?? {};
-  // Most urgent first: over budget, then by how much of the budget is used and how many tasks are overdue.
+  // Most urgent first: over budget, then by how much of the budget is used and how much work is overdue.
   const ranked = [...view.projects].sort(
     (a, b) =>
       RANK[projectTone(now(a))] - RANK[projectTone(now(b))] ||
       (now(b).BUDGET?.value ?? 0) - (now(a).BUDGET?.value ?? 0) ||
-      (now(b).OVERDUE?.numerator ?? 0) - (now(a).OVERDUE?.numerator ?? 0) ||
+      overdueCount(now(b)) - overdueCount(now(a)) ||
       a.name.localeCompare(b.name),
   );
   const client = view.projects.find((p) => p.client.id === text(sp.client))?.client ?? null;
@@ -67,6 +67,8 @@ export default async function ProjectKpisPage({
 
   // A median can't be combined from several projects, so the fix time is only known for the whole agency.
   const tiles: { kpi: KpiDef; history: KpiFigures[] }[] = PROJECT_KPI_CATALOG.flatMap((k) => {
+    // Overdue and stuck bugs are only recorded from their first snapshot on, so older periods leave them out.
+    if (k.pointInTime && view.newer && !together.some((f) => f[k.key])) return [];
     if (k.key === "BUDGET") return [{ kpi: OVER_BUDGET, history: together }];
     if (k.kind !== "days") return [{ kpi: k, history: together }];
     return view.agency && !client ? [{ kpi: k, history: view.agency }] : [];
@@ -77,8 +79,10 @@ export default async function ProjectKpisPage({
   const clients = [...byClient.values()].map((projects) => ({ ...projects[0].client, projects, figures: combine(projects.map(now)) }));
   const cards: ClientCard[] = clients.map(({ id, name, projects, figures }) => {
     const over = figures.BUDGET?.numerator ?? 0;
-    const overdue = figures.OVERDUE?.numerator ?? 0;
-    const notes = [over > 0 && `${over} over budget`, overdue > 0 && `${plural(overdue, "task")} overdue`].filter(Boolean);
+    const tasks = figures.OVERDUE?.numerator ?? 0;
+    const bugs = figures.BUG_OVERDUE?.numerator ?? 0;
+    const overdue = [tasks > 0 && plural(tasks, "task"), bugs > 0 && plural(bugs, "bug")].filter(Boolean).join(" and ");
+    const notes = [over > 0 && `${over} over budget`, overdue && `${overdue} overdue`].filter(Boolean);
     return {
       id,
       name,
@@ -123,7 +127,7 @@ export default async function ProjectKpisPage({
 
           <section className="mt-6">
             <h2 className={heading}>{client ? client.name : view.agency ? "All projects" : "Projects in view"}</h2>
-            <div className={`mt-3 grid grid-cols-2 gap-3 md:grid-cols-3 ${tiles.length === 5 ? "xl:grid-cols-5" : "xl:grid-cols-4"}`}>
+            <div className={`mt-3 grid grid-cols-2 gap-3 md:grid-cols-3 ${tiles.length === 5 ? "xl:grid-cols-5" : tiles.length === 6 ? "" : "xl:grid-cols-4"}`}>
               {tiles.map((t) => (
                 <KpiTile key={t.kpi.key} kpi={t.kpi} unit={unit} history={t.history.map((f) => f[t.kpi.key])} />
               ))}
@@ -138,7 +142,7 @@ export default async function ProjectKpisPage({
                   <p className="mt-0.5 text-sm text-gs-gray">Each block is a project. Choose a client to see only theirs.</p>
                 </div>
                 <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gs-gray">
-                  {([["bg-kpi-problem", "Over budget"], ["bg-kpi-behind", "80% used, or tasks overdue"], ["bg-kpi-ahead", "Neither"]] as const).map(([color, label]) => (
+                  {([["bg-kpi-problem", "Over budget"], ["bg-kpi-behind", "80% used, or work overdue"], ["bg-kpi-ahead", "Neither"]] as const).map(([color, label]) => (
                     <li key={label} className="flex items-center gap-1.5">
                       <span aria-hidden className={`h-2.5 w-2.5 rounded-sm ${color}`} />
                       {label}
