@@ -24,7 +24,7 @@ export type KpiTask = {
 /** value is null when there was nothing to measure. numerator/denominator let figures be traced and combined. */
 export type KpiResult = { value: number | null; numerator: number; denominator: number };
 
-const rate = (numerator: number, denominator: number): KpiResult => ({
+export const rate = (numerator: number, denominator: number): KpiResult => ({
   value: denominator === 0 ? null : numerator / denominator,
   numerator,
   denominator,
@@ -38,13 +38,16 @@ export function median(values: number[]): number | null {
 }
 
 /** Tasks completed within the period, each with the calendar day it was completed on for its assignee. */
-function completedIn(tasks: KpiTask[], period: KpiPeriod) {
+export function completedIn(tasks: KpiTask[], period: KpiPeriod) {
   return tasks.flatMap((t) => {
     if (t.status !== "COMPLETED" || !t.completedAt) return [];
     const day = getLocalDateString(t.location ?? FALLBACK_LOCATION, t.completedAt);
     return day >= period.start && day <= period.end ? [{ task: t, completedAt: t.completedAt, day }] : [];
   });
 }
+
+/** Days from creating a task to completing it. */
+export const cycleDays = (d: { task: KpiTask; completedAt: Date }) => (d.completedAt.getTime() - d.task.createdAt.getTime()) / DAY_MS;
 
 /** Every KPI for one set of tasks. The point-in-time ones (overdue, stuck) describe the open tasks as of `now`. */
 export function calculateKpis(tasks: KpiTask[], period: KpiPeriod, now: Date): Record<KpiKey, KpiResult> {
@@ -59,7 +62,7 @@ export function calculateKpis(tasks: KpiTask[], period: KpiPeriod, now: Date): R
     ),
     FIRST_PASS: rate(deliveries.filter((d) => d.task.revisionCount === 0).length, deliveries.length),
     CYCLE_TIME: {
-      value: median(done.map((d) => (d.completedAt.getTime() - d.task.createdAt.getTime()) / DAY_MS)),
+      value: median(done.map(cycleDays)),
       numerator: done.length,
       denominator: done.length,
     },

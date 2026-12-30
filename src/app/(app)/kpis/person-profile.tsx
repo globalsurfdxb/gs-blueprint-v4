@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { KpiDef } from "@/lib/kpi/catalog";
 import type { KpiFigure, KpiFigures } from "@/lib/kpi/view";
 import { change, plotValue, present } from "@/lib/kpi/present";
@@ -40,7 +41,7 @@ function Ring({ kpi, history, mark }: { kpi: KpiDef; history: (KpiFigure | undef
               strokeLinecap={value ? "round" : "butt"}
               strokeDasharray={ROUND}
               strokeDashoffset={ROUND * (1 - (value ?? 0) / 100)}
-              className={`transition-[stroke-dashoffset,color] duration-700 ease-out ${mark !== null && value !== null && value < mark ? "text-kpi-behind" : "text-kpi-ahead"}`}
+              className={`transition-[stroke-dashoffset,color] duration-700 ease-out ${mark !== null && value !== null && (kpi.higherIsBetter ? value < mark : value > mark) ? "text-kpi-behind" : "text-kpi-ahead"}`}
             />
             {mark !== null && <line x1="85" x2="99" y1="50" y2="50" strokeWidth="2.5" stroke="currentColor" className="text-gs-black" transform={`rotate(${mark * 3.6} 50 50)`} />}
           </svg>
@@ -53,17 +54,22 @@ function Ring({ kpi, history, mark }: { kpi: KpiDef; history: (KpiFigure | undef
   );
 }
 
-/** Everything about one person: the percentages as rings, the rest with their recent trend. */
+/** Everything about one person or project: the percentages as rings, the rest with their recent trend. */
 export function PersonProfile({
   person,
   kpis,
   unit,
   reference,
+  link,
+  lead,
 }: {
   person: { name: string; detail?: string; history: KpiFigures[] };
   kpis: KpiDef[];
   unit: "week" | "month";
   reference: { name: string; figures: KpiFigures } | null;
+  link?: { href: string; label: string; title: string };
+  /** Shown above the rings. */
+  lead?: React.ReactNode;
 }) {
   const history = (k: KpiDef) => person.history.map((h) => h[k.key]);
   const rates = kpis.filter((k) => k.kind === "rate");
@@ -74,12 +80,18 @@ export function PersonProfile({
         <span aria-hidden className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-white font-heading text-base font-bold text-gs-black">
           {initials(person.name)}
         </span>
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <h3 className="truncate text-lg font-semibold" title={person.name}>{person.name}</h3>
           {person.detail && <p className="truncate text-sm text-white/70">{person.detail}</p>}
         </div>
+        {link && (
+          <Link href={link.href} aria-label={link.title} className="shrink-0 rounded-lg bg-white/10 px-3 py-1.5 text-xs font-medium transition-colors hover:bg-white/20">
+            {link.label}
+          </Link>
+        )}
       </div>
       <div className="p-4">
+        {lead && <div className="mb-4">{lead}</div>}
         <dl className="grid grid-cols-2 gap-2">
           {rates.map((k, i) => <Ring key={k.key} kpi={k} history={history(k)} mark={marks[i]} />)}
         </dl>
@@ -106,7 +118,7 @@ export function PersonProfile({
         </dl>
         <p className="mt-2 text-xs text-gs-gray">
           {`Arrows show the change since the previous ${unit}.`}
-          {reference && marks.some((m) => m !== null) && ` The notch on each ring marks ${reference.name}.`}
+          {reference && marks.some((m) => m !== null) && ` The notch on each ring marks ${reference.name.replace(/^(All projects|This client)$/, (n) => n.toLowerCase())}.`}
         </p>
       </div>
     </div>

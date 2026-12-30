@@ -74,6 +74,7 @@ const TABLES = {
   TimeLog: { key: "timeLogs", read: () => prisma.timeLog.findMany() },
   Comment: { key: "comments", read: () => prisma.comment.findMany() },
   TaskAttachment: { key: "taskAttachments", read: () => prisma.taskAttachment.findMany() },
+  SprintResult: { key: "sprintResults", read: () => prisma.sprintResult.findMany() },
   KpiSnapshot: { key: "kpiSnapshots", read: () => prisma.kpiSnapshot.findMany() },
   Notification: { key: "notifications", read: () => prisma.notification.findMany() },
   StudioTicket: { key: "studioTickets", read: () => prisma.studioTicket.findMany() },

@@ -2,13 +2,13 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import type { CurrentUser } from "@/lib/auth";
 import { isAdmin, isLead, ledGroupsWhere } from "@/lib/permissions";
-import { KPI_KEYS, type KpiKey } from "@/lib/kpi/catalog";
+import { KPI_KEYS, type AnyKpiKey } from "@/lib/kpi/catalog";
 import { periodOf, type KpiPeriod, type KpiPeriodType } from "@/lib/kpi/periods";
 import { AGENCY_SUBJECT } from "@/lib/kpi/snapshot";
 import type { KpiSubjectType, Prisma } from "@/generated/prisma/client";
 
 export type KpiFigure = { value: number; numerator: number; denominator: number };
-export type KpiFigures = Partial<Record<KpiKey, KpiFigure>>;
+export type KpiFigures = Partial<Record<AnyKpiKey, KpiFigure>>;
 export type KpiRow = { id: string; name: string; detail?: string; figures: KpiFigures };
 
 export type KpiView = {
@@ -30,7 +30,7 @@ export type KpiView = {
 };
 
 /** How many periods the trends go back. */
-const HISTORY: Record<KpiPeriodType, number> = { WEEK: 12, MONTH: 6 };
+export const HISTORY: Record<KpiPeriodType, number> = { WEEK: 12, MONTH: 6 };
 
 type Subject = { type: KpiSubjectType; id: string };
 type Scope = {
@@ -158,7 +158,7 @@ export async function getKpiView(
   for (const r of [...rows, ...headlineRows]) {
     const key = `${r.subjectType}:${r.subjectId}:${r.periodStart.toISOString().slice(0, 10)}`;
     const figures = bySubject.get(key) ?? {};
-    figures[r.kpi as KpiKey] = { value: r.value, numerator: r.numerator, denominator: r.denominator };
+    figures[r.kpi as AnyKpiKey] = { value: r.value, numerator: r.numerator, denominator: r.denominator };
     bySubject.set(key, figures);
   }
   const figuresOf = (type: KpiSubjectType, id: string, periodStart = start) => bySubject.get(`${type}:${id}:${periodStart}`) ?? {};
@@ -191,7 +191,7 @@ export type AgencyKpis = { period: KpiPeriod; figures: KpiFigures }[];
 
 export async function getAgencyKpis(): Promise<AgencyKpis> {
   const rows = await prisma.kpiSnapshot.findMany({
-    where: { periodType: "MONTH", subjectType: "AGENCY", subjectId: AGENCY_SUBJECT },
+    where: { periodType: "MONTH", subjectType: "AGENCY", subjectId: AGENCY_SUBJECT, kpi: { in: [...KPI_KEYS] } },
     orderBy: { periodStart: "desc" },
     // Up to one row per KPI for each month.
     take: HISTORY.MONTH * KPI_KEYS.length,

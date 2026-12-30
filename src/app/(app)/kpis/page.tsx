@@ -1,64 +1,33 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { canViewKpis } from "@/lib/permissions";
-import { KPI_CATALOG, KPI_MIN_SAMPLE, type KpiDef } from "@/lib/kpi/catalog";
+import { KPI_CATALOG, KPI_MIN_SAMPLE, PROJECT_KPI_CATALOG, type KpiDef } from "@/lib/kpi/catalog";
 import type { KpiPeriodType } from "@/lib/kpi/periods";
 import { periodLabel, periodTick, plotValue, present, valueText } from "@/lib/kpi/present";
 import { getKpiView, type KpiRow } from "@/lib/kpi/view";
 import { formatLocalDateTime, getLocalDateString } from "@/lib/timezone";
 import { PageHeader } from "@/components/page-header";
+import { projectKpiScope } from "@/lib/kpi/project-view";
+import { KpiGlossary } from "./kpi-glossary";
+import { KpiTabs, PeriodNav } from "./kpi-nav";
+import { KpiTable } from "./kpi-table";
 import { KpiTile } from "./kpi-tile";
 import { PeopleView } from "./people-view";
 import { TeamSelect } from "./team-select";
 import { TeamChart, type TeamMeasure } from "./team-chart";
 import { TrendChart } from "./trend-chart";
 
-function KpiTable({ rows, nameLabel, kpis }: { rows: KpiRow[]; nameLabel: string; kpis: KpiDef[] }) {
-  return (
-    <div className="mt-2 overflow-x-auto rounded-xl border border-gs-gray/10">
-      <table className="w-full min-w-[820px] text-sm">
-        <thead className="border-b border-gs-gray/10 bg-gs-light/60 text-left text-[11px] font-semibold uppercase tracking-wider text-gs-gray">
-          <tr>
-            <th className="whitespace-nowrap px-4 py-2">{nameLabel}</th>
-            {kpis.map((k) => (
-              <th key={k.key} className="whitespace-nowrap px-4 py-2" title={k.description}>{k.name}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.id} className="border-t border-gs-gray/10 align-top">
-              <td className="whitespace-nowrap px-4 py-2.5">
-                <span className="block font-medium">{r.name}</span>
-                {r.detail && <span className="block text-xs text-gs-gray">{r.detail}</span>}
-              </td>
-              {kpis.map((k) => {
-                const p = present(k, r.figures[k.key]);
-                return (
-                  <td key={k.key} className="whitespace-nowrap px-4 py-2.5 tabular-nums">
-                    <span className={`block ${p.alert ? "font-semibold text-gs-red" : p.muted ? "text-gs-gray" : "font-semibold"}`}>
-                      {p.value}
-                    </span>
-                    <span className="block text-xs text-gs-gray">{p.basis}</span>
-                  </td>
-                );
-              })}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
 /** The two percentages share the trend chart and its 0 to 100 scale; the tiles carry the trend of the other three. */
 const RATES = KPI_CATALOG.filter((k) => k.kind === "rate");
+
+/** What only some teams have: sprints and bugs. */
+const SOME_TEAMS = PROJECT_KPI_CATALOG.filter((k) => ["SPRINT_DONE", "BUG_REOPEN", "BUG_FIX_TIME"].includes(k.key));
 
 /** The teams ordered on each KPI, highest first, with those that have no usable figure last. */
 function teamMeasures(teams: KpiRow[], kpis: KpiDef[]): TeamMeasure[] {
   return kpis.map((k) => {
     const rows = teams
+      .filter((t) => t.figures[k.key] || !SOME_TEAMS.some((s) => s.key === k.key))
       .map((t) => {
         const value = plotValue(k, t.figures[k.key]);
         const p = present(k, t.figures[k.key]);
@@ -112,6 +81,7 @@ export default async function KpisPage({
   // Teams and people with no tasks in the period only add empty rows: teams are left out, people are named in one line.
   const hasFigures = (r: KpiRow) => Object.keys(r.figures).length > 0;
   const teams = view.teams?.filter(hasFigures);
+  const teamKpis = [...kpis, ...SOME_TEAMS.filter((k) => teams?.some((t) => t.figures[k.key]))];
   const people = view.people?.filter(hasFigures);
   const idle = view.people?.filter((r) => !hasFigures(r)) ?? [];
   const main = view.headline[0];
@@ -119,8 +89,6 @@ export default async function KpisPage({
   const oneTeam = view.team ? teams?.find((t) => t.id === view.team) : undefined;
   const reference = oneTeam ?? (main ? { name: main.title, figures: main.history[main.history.length - 1]?.figures ?? {} } : null);
   const inProgress = view.period !== null && view.period.end >= getLocalDateString(user.location, new Date());
-
-  const arrow = "flex h-8 w-8 items-center justify-center rounded-lg text-gs-gray";
   return (
     <div>
       <PageHeader
@@ -134,6 +102,7 @@ export default async function KpisPage({
           )
         }
       />
+      {projectKpiScope(user) && <KpiTabs active="people" />}
 
       {!view.period ? (
         <p className="mt-6 rounded-xl border border-gs-gray/10 bg-white px-5 py-6 text-sm text-gs-gray shadow-sm">
@@ -141,38 +110,7 @@ export default async function KpisPage({
         </p>
       ) : (
         <>
-          <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
-            <nav aria-label="Period length" className="inline-flex gap-0.5 rounded-[0.625rem] bg-gs-gray/10 p-0.5">
-              {(["WEEK", "MONTH"] as const).map((t) => (
-                <Link
-                  key={t}
-                  href={href({ type: t })}
-                  aria-current={t === type ? "true" : undefined}
-                  className={`flex h-8 items-center rounded-lg px-4 text-[0.8125rem] font-medium transition-colors ${
-                    t === type ? "bg-white text-gs-black shadow-sm" : "text-gs-gray hover:text-gs-black"
-                  }`}
-                >
-                  {t === "WEEK" ? "Weekly" : "Monthly"}
-                </Link>
-              ))}
-            </nav>
-            <div className="flex items-center gap-1">
-              {view.older ? (
-                <Link href={href({ start: view.older })} aria-label={`Previous ${type.toLowerCase()}`} className={`${arrow} hover:bg-white hover:text-gs-black`}>←</Link>
-              ) : (
-                <span aria-hidden className={`${arrow} opacity-30`}>←</span>
-              )}
-              <span className="min-w-48 text-center text-sm font-medium tabular-nums">
-                {periodLabel(view.period)}
-                {inProgress && <span className="block text-xs font-normal text-gs-gray">{`This ${unit}, so far`}</span>}
-              </span>
-              {view.newer ? (
-                <Link href={href({ start: view.newer })} aria-label={`Next ${type.toLowerCase()}`} className={`${arrow} hover:bg-white hover:text-gs-black`}>→</Link>
-              ) : (
-                <span aria-hidden className={`${arrow} opacity-30`}>→</span>
-              )}
-            </div>
-          </div>
+          <PeriodNav period={view.period} older={view.older} newer={view.newer} inProgress={inProgress} href={href} />
 
           {view.headline.map((h) => (
             <section key={h.title} className="mt-6">
@@ -208,7 +146,7 @@ export default async function KpisPage({
                 {teams.length === 0 ? (
                   <p className="mt-3 text-sm text-gs-gray">No team had tasks in this period.</p>
                 ) : (
-                  <TeamChart measures={teamMeasures(teams, kpis)} />
+                  <TeamChart measures={teamMeasures(teams, teamKpis)} />
                 )}
               </section>
             )}
@@ -262,7 +200,7 @@ export default async function KpisPage({
             {teams && teams.length > 0 && (
               <div className="mt-6">
                 <h3 className="text-sm font-semibold">Teams</h3>
-                <KpiTable rows={teams} nameLabel="Team" kpis={kpis} />
+                <KpiTable rows={teams} nameLabel="Team" kpis={teamKpis} />
               </div>
             )}
             {people && people.length > 0 && (
@@ -275,20 +213,10 @@ export default async function KpisPage({
         </>
       )}
 
-      <section className={`mt-6 ${card}`}>
-        <h2 className={heading}>What each KPI means</h2>
-        <dl className="mt-3 grid gap-x-8 gap-y-3 text-sm md:grid-cols-2">
-          {KPI_CATALOG.map((k) => (
-            <div key={k.key}>
-              <dt className="font-medium">{k.name}</dt>
-              <dd className="text-gs-gray">{k.description}</dd>
-            </div>
-          ))}
-        </dl>
-        <p className="mt-4 text-sm text-gs-gray">
-          {`A percentage or a number of days needs at least ${KPI_MIN_SAMPLE} completed tasks, so a small number of tasks can't distort it. A task counts for the person it is assigned to. Subtasks are not counted.`}
-        </p>
-      </section>
+      <KpiGlossary
+        kpis={KPI_CATALOG}
+        note={`A percentage or a number of days needs at least ${KPI_MIN_SAMPLE} completed tasks, so a small number of tasks can't distort it. A task counts for the person it is assigned to. Subtasks are not counted.`}
+      />
     </div>
   );
 }

@@ -447,7 +447,7 @@ export default async function DashboardPage() {
                     <div className="shrink-0 text-right">
                       <Chip tone={p.pct > 1 ? "danger" : "warn"}>{`${Math.round(p.pct * 100)}% used`}</Chip>
                       <p className="mt-1 text-xs text-gs-gray">
-                        {`${formatDuration(Math.round(p.loggedHours * 3600))} of ${p.maxHours}h${p.allocationType === "MONTHLY" ? "/mo" : ""}`}
+                        {`${formatDuration(Math.round(p.loggedHours * 3600))} of ${p.maxHours}h${p.allocationType === "MONTHLY" ? " this month" : ""}`}
                       </p>
                     </div>
                   </div>

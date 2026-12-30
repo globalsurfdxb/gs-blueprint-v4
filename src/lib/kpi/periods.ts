@@ -2,6 +2,9 @@ import { addDays } from "@/lib/timezone";
 
 // The calendar weeks (Monday to Sunday) and months KPIs are measured over. Every date is a YYYY-MM-DD calendar day.
 
+/** The agency's calendar: which week or month "today" falls in. */
+export const AGENCY_LOCATION = "DUBAI";
+
 export type KpiPeriodType = "WEEK" | "MONTH";
 export type KpiPeriod = { type: KpiPeriodType; start: string; end: string };
 

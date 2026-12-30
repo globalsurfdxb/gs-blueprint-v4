@@ -7,6 +7,8 @@ import { getCurrentUser } from "@/lib/auth";
 import { canAssignTaskToSprint, canCreateTaskInGroup, canManageSprints } from "@/lib/permissions";
 import type { SprintStatus } from "@/generated/prisma/client";
 import { runAction } from "@/lib/run-action";
+import { recordSprintResults } from "@/lib/kpi/sprint-results";
+import { getLocalDateString } from "@/lib/timezone";
 import {
   createSprintTasksFromTemplate,
   loadTemplateGroup,
@@ -226,6 +228,12 @@ export async function setSprintStatus(sprintId: string, formData: FormData) {
     where: { id: sprintId },
     data: { status: parsed.data.status as SprintStatus },
   });
+  // For the sprint completion KPI: how the sprint stood, before its unfinished tasks move on. Reopened before its end date,
+  // it is measured again.
+  if (parsed.data.status === "COMPLETED") await recordSprintResults(new Date(), sprintId);
+  else if (sprint.endDate.toISOString().slice(0, 10) >= getLocalDateString(user.location, new Date())) {
+    await prisma.sprintResult.deleteMany({ where: { sprintId } });
+  }
 
   revalidatePath(`/projects/${sprint.projectId}`);
   revalidatePath("/sprints");

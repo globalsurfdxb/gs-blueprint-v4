@@ -662,9 +662,24 @@ model Sprint {
   createdAt DateTime     @default(now()) @map("created_at")
   updatedAt DateTime     @updatedAt @map("updated_at")
 
-  tasks Task[]
+  tasks   Task[]
+  results SprintResult[]
 
   @@map("sprints")
+}
+
+// How a sprint stood when it ended, a row per team (pod_id "" = tasks outside a team). Saved once, for the sprint
+// completion KPI: afterwards unfinished tasks are usually moved to the next sprint. See src/lib/kpi/sprint-results.ts.
+model SprintResult {
+  sprintId   String   @map("sprint_id")
+  sprint     Sprint   @relation(fields: [sprintId], references: [id], onDelete: Cascade)
+  podId      String   @map("pod_id")
+  completed  Int
+  total      Int
+  recordedAt DateTime @map("recorded_at")
+
+  @@id([sprintId, podId])
+  @@map("sprint_results")
 }
 
 // Project-level shared documentation links — multiple, labeled OneDrive links per
